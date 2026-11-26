@@ -1,0 +1,142 @@
+package com.notimirror.app
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.notimirror.app.data.BridgeManager
+import com.notimirror.app.model.DeviceRole
+import com.notimirror.app.service.BluetoothBridgeService
+import com.notimirror.app.ui.cockpit.CockpitHUDView
+import com.notimirror.app.ui.sender.SenderView
+import com.notimirror.app.ui.setup.RoleSelectionScreen
+import com.notimirror.app.ui.theme.CockpitColors
+import com.notimirror.app.ui.theme.NotiMirrorTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val bridgeManager by lazy { BridgeManager.getInstance(applicationContext) }
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        restoreSavedBridgeIfAllowed()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        requestAppPermissions()
+
+        setContent {
+            NotiMirrorTheme {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(CockpitColors.PureBlack),
+                    color = CockpitColors.PureBlack
+                ) {
+                    val currentRole by bridgeManager.deviceRole.collectAsState()
+                    var isConfiguringRole by remember {
+                        mutableStateOf(
+                            currentRole == DeviceRole.UNSET ||
+                                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                            ContextCompat.checkSelfPermission(
+                                                this@MainActivity,
+                                                Manifest.permission.BLUETOOTH_CONNECT
+                                            ) != PackageManager.PERMISSION_GRANTED)
+                        )
+                    }
+
+                    // Snappy 120fps screen transitions
+                    AnimatedContent(
+                        targetState = if (isConfiguringRole) DeviceRole.UNSET else currentRole,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(180)).togetherWith(fadeOut(animationSpec = tween(180)))
+                        },
+                        label = "MainScreenRoleSwitch"
+                    ) { role ->
+                        when (role) {
+                            DeviceRole.RECEIVER -> {
+                                CockpitHUDView(
+                                    bridgeManager = bridgeManager,
+                                    onOpenSettings = { isConfiguringRole = true }
+                                )
+                            }
+                            DeviceRole.SENDER -> {
+                                SenderView(
+                                    bridgeManager = bridgeManager,
+                                    onSwitchRole = { isConfiguringRole = true }
+                                )
+                            }
+                            DeviceRole.UNSET -> {
+                                RoleSelectionScreen(
+                                    bridgeManager = bridgeManager,
+                                    onRoleConfirmed = { isConfiguringRole = false }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestAppPermissions() {
+        val permissions = mutableListOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        permissions.add(Manifest.permission.RECORD_AUDIO)
+
+        val missingPermissions = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missingPermissions.isNotEmpty()) {
+            permissionLauncher.launch(missingPermissions.toTypedArray())
+        } else {
+            restoreSavedBridgeIfAllowed()
+        }
+    }
+
+    private fun restoreSavedBridgeIfAllowed() {
+        if (!bridgeManager.isBridgeEnabled) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return
+
+        when (bridgeManager.deviceRole.value) {
+            DeviceRole.SENDER -> BluetoothBridgeService.startSender(this)
+            DeviceRole.RECEIVER -> bridgeManager.targetBtAddress.value?.let { address ->
+                BluetoothBridgeService.startReceiver(this, address)
+            }
+            DeviceRole.UNSET -> Unit
+        }
+    }
+}

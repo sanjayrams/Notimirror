@@ -1,0 +1,280 @@
+package com.notimirror.app.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import com.notimirror.app.audio.HeadsetStatus
+import com.notimirror.app.audio.IntercomAudioManager
+import com.notimirror.app.audio.VoicePTTManager
+import com.notimirror.app.bluetooth.BluetoothController
+import com.notimirror.app.group.GroupRideManager
+import com.notimirror.app.update.AppUpdater
+import com.notimirror.app.model.AppPacket
+import com.notimirror.app.model.AudioRouteMode
+import com.notimirror.app.model.BeaconType
+import com.notimirror.app.model.ConnectionInfo
+import com.notimirror.app.model.DeviceRole
+import com.notimirror.app.model.GroupBeaconPacket
+import com.notimirror.app.model.NotificationPacket
+import com.notimirror.app.model.TelemetryPacket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class BridgeManager private constructor(private val context: Context) {
+
+    companion object {
+        private const val TAG = "BridgeManager"
+        private const val PREFS_NAME = "notimirror_prefs"
+        private const val KEY_ROLE = "key_device_role"
+        private const val KEY_TTS_ENABLED = "key_tts_enabled"
+        private const val KEY_WHITELIST = "key_whitelist"
+        private const val KEY_TARGET_BT_ADDRESS = "key_target_bt_address"
+        private const val KEY_BRIDGE_ENABLED = "key_bridge_enabled"
+        private const val KEY_AUDIO_ROUTE_MODE = "key_audio_route_mode"
+        private const val KEY_RIDER_NAME = "key_rider_name"
+        private const val KEY_INTERCOM_BRAND = "key_intercom_brand"
+
+        @Volatile
+        private var instance: BridgeManager? = null
+
+        fun getInstance(context: Context): BridgeManager {
+            return instance ?: synchronized(this) {
+                instance ?: BridgeManager(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val bluetoothController = BluetoothController(context)
+    val intercomAudioManager = IntercomAudioManager(context)
+    val voicePTTManager = VoicePTTManager(intercomAudioManager)
+    val groupRideManager = GroupRideManager()
+    val appUpdater = AppUpdater(context)
+
+    val headsetStatus: StateFlow<HeadsetStatus> = intercomAudioManager.headsetStatus
+
+    // State flows
+    private val _deviceRole = MutableStateFlow(loadRole())
+    val deviceRole: StateFlow<DeviceRole> = _deviceRole.asStateFlow()
+
+    private val _activeNotification = MutableStateFlow<NotificationPacket?>(null)
+    val activeNotification: StateFlow<NotificationPacket?> = _activeNotification.asStateFlow()
+
+    private val _activeBeacon = MutableStateFlow<GroupBeaconPacket?>(null)
+    val activeBeacon: StateFlow<GroupBeaconPacket?> = _activeBeacon.asStateFlow()
+
+    private val _recentNotifications = MutableStateFlow<List<NotificationPacket>>(emptyList())
+    val recentNotifications: StateFlow<List<NotificationPacket>> = _recentNotifications.asStateFlow()
+
+    private val _telemetry = MutableStateFlow<TelemetryPacket?>(null)
+    val telemetry: StateFlow<TelemetryPacket?> = _telemetry.asStateFlow()
+
+    // The cockpit phone is not assumed to be paired with the helmet headset.
+    private val _isTtsEnabled = MutableStateFlow(prefs.getBoolean(KEY_TTS_ENABLED, false))
+    val isTtsEnabled: StateFlow<Boolean> = _isTtsEnabled.asStateFlow()
+
+    private val _audioRouteMode = MutableStateFlow(loadAudioRouteMode())
+    val audioRouteMode: StateFlow<AudioRouteMode> = _audioRouteMode.asStateFlow()
+
+    private val _riderName = MutableStateFlow(prefs.getString(KEY_RIDER_NAME, "Rider 1") ?: "Rider 1")
+    val riderName: StateFlow<String> = _riderName.asStateFlow()
+
+    private val _intercomBrand = MutableStateFlow(prefs.getString(KEY_INTERCOM_BRAND, "Cardo / Sena / Edyell") ?: "Cardo / Sena / Edyell")
+    val intercomBrand: StateFlow<String> = _intercomBrand.asStateFlow()
+
+    private val defaultWhitelist = setOf(
+        "com.whatsapp",
+        "com.google.android.dialer",
+        "com.samsung.android.dialer",
+        "com.android.phone",
+        "com.google.android.apps.messaging",
+        "org.telegram.messenger",
+        "com.google.android.apps.maps"
+    )
+
+    private val _whitelistedApps = MutableStateFlow(prefs.getStringSet(KEY_WHITELIST, defaultWhitelist) ?: defaultWhitelist)
+    val whitelistedApps: StateFlow<Set<String>> = _whitelistedApps.asStateFlow()
+
+    private val _targetBtAddress = MutableStateFlow(prefs.getString(KEY_TARGET_BT_ADDRESS, null))
+    val targetBtAddress: StateFlow<String?> = _targetBtAddress.asStateFlow()
+
+    val isBridgeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BRIDGE_ENABLED, false)
+
+    val connectionInfo: StateFlow<ConnectionInfo> = bluetoothController.connectionInfo
+
+    init {
+        // Listen to incoming bluetooth packets
+        scope.launch {
+            bluetoothController.incomingPackets.collect { packet ->
+                handleIncomingPacket(packet)
+            }
+        }
+        // Listen to incoming group ride beacons
+        scope.launch {
+            groupRideManager.incomingBeacons.collect { beacon ->
+                _activeBeacon.value = beacon
+                val asNotif = NotificationPacket(
+                    id = "beacon_${beacon.id}",
+                    packageName = "com.notimirror.app.group",
+                    appName = "${beacon.senderName} (${beacon.intercomBrand})",
+                    title = beacon.beaconType.label,
+                    text = beacon.message,
+                    timestamp = beacon.timestamp,
+                    isCall = beacon.beaconType == BeaconType.STOP || beacon.beaconType == BeaconType.HAZARD,
+                    accentColorHex = beacon.beaconType.colorHex
+                )
+                _recentNotifications.value = listOf(asNotif) + _recentNotifications.value.take(29)
+            }
+        }
+        // Auto-play incoming Push-to-Talk voice bursts into helmet intercom
+        scope.launch {
+            groupRideManager.incomingVoice.collect { voice ->
+                voicePTTManager.playVoiceBurst(voice.audioBase64, voice.sampleRate, _audioRouteMode.value)
+            }
+        }
+    }
+
+    private fun handleIncomingPacket(packet: AppPacket) {
+        when (packet) {
+            is AppPacket.NotificationEvent -> {
+                Log.d(TAG, "Received notification: ${packet.notification.title}")
+                _activeNotification.value = packet.notification
+                val updated = listOf(packet.notification) + _recentNotifications.value.take(29)
+                _recentNotifications.value = updated
+            }
+            is AppPacket.TelemetryEvent -> {
+                _telemetry.value = packet.telemetry
+            }
+            is AppPacket.DismissEvent -> {
+                if (_activeNotification.value?.id == packet.id) {
+                    _activeNotification.value = null
+                }
+            }
+            is AppPacket.PingEvent -> {
+                scope.launch {
+                    bluetoothController.sendPacket(AppPacket.PongEvent())
+                }
+            }
+            is AppPacket.PongEvent -> {
+                // Heartbeat alive
+            }
+        }
+    }
+
+    fun setRole(role: DeviceRole) {
+        _deviceRole.value = role
+        prefs.edit().putString(KEY_ROLE, role.name).apply()
+    }
+
+    private fun loadRole(): DeviceRole {
+        val name = prefs.getString(KEY_ROLE, DeviceRole.UNSET.name) ?: DeviceRole.UNSET.name
+        return try {
+            DeviceRole.valueOf(name)
+        } catch (e: Exception) {
+            DeviceRole.UNSET
+        }
+    }
+
+    fun setTargetBtAddress(address: String?) {
+        _targetBtAddress.value = address
+        prefs.edit().putString(KEY_TARGET_BT_ADDRESS, address).apply()
+    }
+
+    fun setBridgeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BRIDGE_ENABLED, enabled).apply()
+    }
+
+    fun setTtsEnabled(enabled: Boolean) {
+        _isTtsEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_TTS_ENABLED, enabled).apply()
+    }
+
+    fun toggleAppWhitelist(packageName: String) {
+        val current = _whitelistedApps.value.toMutableSet()
+        if (current.contains(packageName)) {
+            current.remove(packageName)
+        } else {
+            current.add(packageName)
+        }
+        _whitelistedApps.value = current
+        prefs.edit().putStringSet(KEY_WHITELIST, current).apply()
+    }
+
+    fun isAppWhitelisted(packageName: String): Boolean {
+        return packageName in _whitelistedApps.value
+    }
+
+    fun postNotificationFromSystem(notification: NotificationPacket) {
+        if (!notification.isCall && !isAppWhitelisted(notification.packageName)) {
+            Log.d(TAG, "Ignoring non-whitelisted app: ${notification.packageName}")
+            return
+        }
+
+        // Send over Bluetooth if in SENDER mode
+        scope.launch {
+            val sent = bluetoothController.sendPacket(AppPacket.NotificationEvent(notification))
+            Log.d(TAG, "Forwarded notification to BT (sent=$sent): ${notification.title}")
+        }
+    }
+
+    fun dismissNotification(id: String) {
+        if (_activeNotification.value?.id == id) {
+            _activeNotification.value = null
+        }
+        scope.launch {
+            bluetoothController.sendPacket(AppPacket.DismissEvent(id))
+        }
+    }
+
+    fun clearActiveNotification() {
+        _activeNotification.value = null
+    }
+
+    fun clearActiveBeacon() {
+        _activeBeacon.value = null
+    }
+
+    fun setAudioRouteMode(mode: AudioRouteMode) {
+        _audioRouteMode.value = mode
+        prefs.edit().putString(KEY_AUDIO_ROUTE_MODE, mode.name).apply()
+    }
+
+    private fun loadAudioRouteMode(): AudioRouteMode {
+        val raw = prefs.getString(KEY_AUDIO_ROUTE_MODE, AudioRouteMode.AUTO_A2DP.name)
+        return try {
+            AudioRouteMode.valueOf(raw ?: AudioRouteMode.AUTO_A2DP.name)
+        } catch (_: Exception) {
+            AudioRouteMode.AUTO_A2DP
+        }
+    }
+
+    fun setRiderIdentity(name: String, brand: String) {
+        _riderName.value = name
+        _intercomBrand.value = brand
+        prefs.edit()
+            .putString(KEY_RIDER_NAME, name)
+            .putString(KEY_INTERCOM_BRAND, brand)
+            .apply()
+    }
+
+    fun sendGroupBeacon(type: BeaconType) {
+        groupRideManager.sendBeacon(type)
+    }
+
+    fun updateTelemetry(level: Int, isCharging: Boolean) {
+        val telemetry = TelemetryPacket(batteryLevel = level, isCharging = isCharging)
+        _telemetry.value = telemetry
+        scope.launch {
+            bluetoothController.sendPacket(AppPacket.TelemetryEvent(telemetry))
+        }
+    }
+}
+

@@ -1,0 +1,1070 @@
+package com.notimirror.app.ui.cockpit
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Headset
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
+import com.notimirror.app.audio.HeadsetStatus
+import com.notimirror.app.audio.TTSManager
+import com.notimirror.app.data.BridgeManager
+import com.notimirror.app.group.GroupStatus
+import com.notimirror.app.model.BeaconType
+import com.notimirror.app.model.ConnectionStatus
+import com.notimirror.app.model.NotificationPacket
+import com.notimirror.app.ui.group.GroupSetupDialog
+import com.notimirror.app.ui.theme.CockpitColors
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun CockpitHUDView(
+    bridgeManager: BridgeManager,
+    onOpenSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Keep screen on while riding
+    DisposableEffect(Unit) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Initialize TTS with IntercomAudioManager
+    val ttsManager = remember { TTSManager(context, bridgeManager.intercomAudioManager) }
+    DisposableEffect(Unit) {
+        onDispose {
+            ttsManager.shutdown()
+        }
+    }
+
+    val connectionInfo by bridgeManager.connectionInfo.collectAsState()
+    val activeNotification by bridgeManager.activeNotification.collectAsState()
+    val activeBeacon by bridgeManager.activeBeacon.collectAsState()
+    val recentNotifications by bridgeManager.recentNotifications.collectAsState()
+    val telemetry by bridgeManager.telemetry.collectAsState()
+    val isTtsEnabled by bridgeManager.isTtsEnabled.collectAsState()
+    val audioRouteMode by bridgeManager.audioRouteMode.collectAsState()
+    val headsetStatus by bridgeManager.headsetStatus.collectAsState()
+    val groupStatus by bridgeManager.groupRideManager.status.collectAsState()
+    val groupMembers by bridgeManager.groupRideManager.members.collectAsState()
+
+    var showGroupDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(audioRouteMode) {
+        ttsManager.routeMode = audioRouteMode
+    }
+
+    // Trigger TTS alert whenever activeNotification changes
+    LaunchedEffect(activeNotification) {
+        activeNotification?.let { notif ->
+            if (isTtsEnabled) {
+                ttsManager.speakAlert(notif.appName, notif.title, notif.text, notif.isCall)
+            }
+        }
+    }
+
+    // Trigger TTS alert whenever a group beacon arrives
+    LaunchedEffect(activeBeacon) {
+        activeBeacon?.let { beacon ->
+            if (isTtsEnabled) {
+                ttsManager.speakGroupBeacon(beacon.senderName, beacon.message)
+            }
+        }
+    }
+
+    // Ride timer & digital clock
+    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val startTime = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentTime = System.currentTimeMillis()
+            elapsedSeconds = (SystemClock.elapsedRealtime() - startTime.longValue) / 1000
+            delay(1000)
+        }
+    }
+
+    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val secondsFormat = remember { SimpleDateFormat(":ss", Locale.getDefault()) }
+
+    // Combine active notification or active group beacon into one Hero display packet
+    val heroPacket: NotificationPacket? = activeNotification ?: activeBeacon?.let { beacon ->
+        NotificationPacket(
+            id = "beacon_${beacon.id}",
+            packageName = "com.notimirror.app.group",
+            appName = "${beacon.senderName} • ${beacon.intercomBrand}",
+            title = beacon.beaconType.label,
+            text = beacon.message,
+            timestamp = beacon.timestamp,
+            isCall = beacon.beaconType == BeaconType.STOP || beacon.beaconType == BeaconType.HAZARD,
+            accentColorHex = beacon.beaconType.colorHex
+        )
+    }
+
+    if (showGroupDialog) {
+        GroupSetupDialog(
+            bridgeManager = bridgeManager,
+            onDismiss = { showGroupDialog = false }
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CockpitColors.PureBlack)
+            .safeDrawingPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // ================= TOP STATUS BAR =================
+            TopCockpitBar(
+                connectionStatus = connectionInfo.status,
+                deviceName = connectionInfo.connectedDeviceName,
+                batteryLevel = telemetry?.batteryLevel,
+                isCharging = telemetry?.isCharging ?: false,
+                isTtsEnabled = isTtsEnabled,
+                headsetStatus = headsetStatus,
+                groupStatus = groupStatus,
+                groupCount = groupMembers.size,
+                onToggleTts = { bridgeManager.setTtsEnabled(!isTtsEnabled) },
+                onOpenGroup = { showGroupDialog = true },
+                onOpenSettings = onOpenSettings,
+                onLaunchAndroidAuto = { launchAndroidAutoOrHUR(context) }
+            )
+
+            if (isLandscape) {
+                // ================= LANDSCAPE TWO-COLUMN COCKPIT =================
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Left: Clock + Group Beacons & PTT
+                    Column(
+                        modifier = Modifier
+                            .weight(0.46f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            RestingCockpitDisplay(
+                                timeStr = timeFormat.format(Date(currentTime)),
+                                secStr = secondsFormat.format(Date(currentTime)),
+                                elapsedSeconds = elapsedSeconds,
+                                compact = true
+                            )
+                        }
+
+                        GroupActionStrip(
+                            groupStatus = groupStatus,
+                            bridgeManager = bridgeManager,
+                            onOpenGroup = { showGroupDialog = true }
+                        )
+                    }
+
+                    // Right: Active Notification / Group Beacon + Recent Alerts
+                    Column(
+                        modifier = Modifier
+                            .weight(0.54f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedHeroZone(
+                                heroPacket = heroPacket,
+                                onDismiss = {
+                                    bridgeManager.clearActiveNotification()
+                                    bridgeManager.clearActiveBeacon()
+                                },
+                                emptyContent = {
+                                    Text(
+                                        text = "ALL CLEAR • ROAD WATCH",
+                                        color = CockpitColors.TextDim,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        letterSpacing = 1.5.sp
+                                    )
+                                }
+                            )
+                        }
+
+                        BottomCockpitTray(
+                            recentNotifications = recentNotifications,
+                            onSelectNotification = { notif ->
+                                if (isTtsEnabled) {
+                                    ttsManager.speakAlert(notif.appName, notif.title, notif.text, notif.isCall)
+                                }
+                            },
+                            onSendTestAlert = {
+                                bridgeManager.postNotificationFromSystem(createTestPacket())
+                            }
+                        )
+                    }
+                }
+            } else {
+                // ================= PORTRAIT COCKPIT =================
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedHeroZone(
+                        heroPacket = heroPacket,
+                        onDismiss = {
+                            bridgeManager.clearActiveNotification()
+                            bridgeManager.clearActiveBeacon()
+                        },
+                        emptyContent = {
+                            RestingCockpitDisplay(
+                                timeStr = timeFormat.format(Date(currentTime)),
+                                secStr = secondsFormat.format(Date(currentTime)),
+                                elapsedSeconds = elapsedSeconds,
+                                compact = false
+                            )
+                        }
+                    )
+                }
+
+                GroupActionStrip(
+                    groupStatus = groupStatus,
+                    bridgeManager = bridgeManager,
+                    onOpenGroup = { showGroupDialog = true }
+                )
+
+                BottomCockpitTray(
+                    recentNotifications = recentNotifications,
+                    onSelectNotification = { notif ->
+                        if (isTtsEnabled) {
+                            ttsManager.speakAlert(notif.appName, notif.title, notif.text, notif.isCall)
+                        }
+                    },
+                    onSendTestAlert = {
+                        bridgeManager.postNotificationFromSystem(createTestPacket())
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedHeroZone(
+    heroPacket: NotificationPacket?,
+    onDismiss: () -> Unit,
+    emptyContent: @Composable () -> Unit
+) {
+    AnimatedContent(
+        targetState = heroPacket,
+        transitionSpec = {
+            (slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeIn()).togetherWith(
+                slideOutVertically(
+                    animationSpec = tween(220, easing = FastOutSlowInEasing)
+                ) + fadeOut()
+            )
+        },
+        label = "ActiveNotificationTransition"
+    ) { notif ->
+        if (notif != null) {
+            ActiveNotificationCard(
+                notification = notif,
+                onDismiss = onDismiss
+            )
+        } else {
+            emptyContent()
+        }
+    }
+}
+
+@Composable
+private fun GroupActionStrip(
+    groupStatus: GroupStatus,
+    bridgeManager: BridgeManager,
+    onOpenGroup: () -> Unit
+) {
+    val isInGroup = groupStatus == GroupStatus.HOSTING || groupStatus == GroupStatus.CONNECTED
+    var isTalking by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CockpitColors.DarkSurface)
+            .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(16.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!isInGroup) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .clickable { onOpenGroup() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Groups, contentDescription = null, tint = CockpitColors.NeonCyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "GROUP INTERCOM (CARDO / SENA / EDYELL)",
+                        color = CockpitColors.TextBright,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Text("SETUP", color = CockpitColors.NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Black)
+            }
+        } else {
+            // 1-Tap Glove-Friendly Rider Beacons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BeaconType.entries.forEach { beacon ->
+                    val color = remember(beacon.colorHex) {
+                        Color(beacon.colorHex.toColorInt())
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CockpitColors.DarkElevated)
+                            .border(1.5.dp, color, RoundedCornerShape(10.dp))
+                            .clickable { bridgeManager.sendGroupBeacon(beacon) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = beacon.label,
+                            color = color,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+
+            // Hold-to-Talk Universal Intercom PTT Button
+            val pttColor by animateColorAsState(
+                targetValue = if (isTalking) CockpitColors.HazardRed else CockpitColors.NeonCyan,
+                label = "PttColor"
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isTalking) CockpitColors.HazardRed else CockpitColors.DarkElevated)
+                    .border(1.5.dp, pttColor, RoundedCornerShape(12.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = {
+                                isTalking = true
+                                bridgeManager.voicePTTManager.startRecording { autoAudio ->
+                                    isTalking = false
+                                    bridgeManager.groupRideManager.sendVoice(autoAudio)
+                                }
+                                tryAwaitRelease()
+                                isTalking = false
+                                val encoded = bridgeManager.voicePTTManager.stopRecording()
+                                if (encoded != null) {
+                                    bridgeManager.groupRideManager.sendVoice(encoded)
+                                }
+                            }
+                        )
+                    }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "Hold to Talk",
+                        tint = if (isTalking) CockpitColors.PureBlack else CockpitColors.NeonCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isTalking) "TRANSMITTING TO GROUP..." else "HOLD TO TALK (ALL INTERCOMS)",
+                        color = if (isTalking) CockpitColors.PureBlack else CockpitColors.TextBright,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopCockpitBar(
+    connectionStatus: ConnectionStatus,
+    deviceName: String?,
+    batteryLevel: Int?,
+    isCharging: Boolean,
+    isTtsEnabled: Boolean,
+    headsetStatus: HeadsetStatus,
+    groupStatus: GroupStatus,
+    groupCount: Int,
+    onToggleTts: () -> Unit,
+    onOpenGroup: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLaunchAndroidAuto: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CockpitColors.DarkSurface)
+            .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Link Status Pill
+        val statusColor by animateColorAsState(
+            targetValue = when (connectionStatus) {
+                ConnectionStatus.CONNECTED -> CockpitColors.SignalGreen
+                ConnectionStatus.CONNECTING -> CockpitColors.NeonYellow
+                ConnectionStatus.LISTENING -> CockpitColors.NeonCyan
+                ConnectionStatus.DISCONNECTED -> CockpitColors.HazardRed
+            },
+            label = "StatusColorAnim"
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+            Text(
+                text = when (connectionStatus) {
+                    ConnectionStatus.CONNECTED -> (deviceName ?: "LINK").take(10)
+                    ConnectionStatus.CONNECTING -> "LINKING"
+                    ConnectionStatus.LISTENING -> "STANDBY"
+                    ConnectionStatus.DISCONNECTED -> "OFFLINE"
+                },
+                color = statusColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        // Helmet & Group Pills
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Helmet Headset Indicator
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .clickable { onOpenGroup() }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Headset,
+                        contentDescription = "Helmet",
+                        tint = if (headsetStatus.isConnected) CockpitColors.SignalGreen else CockpitColors.TextDim,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (headsetStatus.isConnected) (headsetStatus.deviceName ?: "BT").take(8) else "NO BT",
+                        color = if (headsetStatus.isConnected) CockpitColors.SignalGreen else CockpitColors.TextDim,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Group Pill
+            val groupActive = groupStatus == GroupStatus.HOSTING || groupStatus == GroupStatus.CONNECTED
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .clickable { onOpenGroup() }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Groups,
+                        contentDescription = "Group",
+                        tint = if (groupActive) CockpitColors.NeonYellow else CockpitColors.NeonCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (groupActive) "PACK ($groupCount)" else "GROUP",
+                        color = if (groupActive) CockpitColors.NeonYellow else CockpitColors.TextBright,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Quick Wireless AA Switcher
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .clickable { onLaunchAndroidAuto() }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DirectionsCar,
+                    contentDescription = "Android Auto",
+                    tint = CockpitColors.NeonCyan,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+
+        // Pocket Phone Battery & Audio
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (batteryLevel != null) {
+                val batColor = when {
+                    batteryLevel > 35 -> CockpitColors.SignalGreen
+                    batteryLevel > 15 -> CockpitColors.NeonYellow
+                    else -> CockpitColors.HazardRed
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryFull,
+                        contentDescription = "Pocket Battery",
+                        tint = batColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "$batteryLevel%",
+                        color = batColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onToggleTts,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = if (isTtsEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    contentDescription = "TTS Voice",
+                    tint = if (isTtsEnabled) CockpitColors.NeonCyan else CockpitColors.TextDim,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = CockpitColors.TextBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveNotificationCard(
+    notification: NotificationPacket,
+    onDismiss: () -> Unit
+) {
+    var progress by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(notification.id) {
+        val durationMs = if (notification.isCall) 30000L else 10000L
+        val stepMs = 50L
+        val totalSteps = durationMs / stepMs
+        for (i in totalSteps downTo 0) {
+            progress = i.toFloat() / totalSteps
+            delay(stepMs)
+        }
+        onDismiss()
+    }
+
+    val accentColor = remember(notification.accentColorHex) {
+        try {
+            Color(notification.accentColorHex.toColorInt())
+        } catch (_: Exception) {
+            CockpitColors.NeonCyan
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "CallPulseTransition")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (notification.isCall) 1.03f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "PulseScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(pulseScale)
+            .clip(RoundedCornerShape(24.dp))
+            .background(CockpitColors.DarkSurface)
+            .border(2.5.dp, accentColor, RoundedCornerShape(24.dp))
+            .clickable { onDismiss() }
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accentColor)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = notification.appName.uppercase(),
+                        color = CockpitColors.PureBlack,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+
+                if (notification.isCall) {
+                    Text(
+                        text = "PRIORITY ALERT",
+                        color = CockpitColors.HazardRed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(CockpitColors.DarkElevated)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Dismiss",
+                    tint = CockpitColors.TextBright,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        Text(
+            text = notification.title,
+            color = CockpitColors.TextBright,
+            fontSize = if (notification.isCall) 30.sp else 26.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (notification.text.isNotBlank()) {
+            Text(
+                text = notification.text,
+                color = CockpitColors.TextMuted,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 24.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = accentColor,
+            trackColor = CockpitColors.DarkElevated,
+        )
+    }
+}
+
+@Composable
+private fun RestingCockpitDisplay(
+    timeStr: String,
+    secStr: String,
+    elapsedSeconds: Long,
+    compact: Boolean
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = timeStr,
+                color = CockpitColors.TextBright,
+                fontSize = if (compact) 64.sp else 86.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = (-2).sp
+            )
+            Text(
+                text = secStr,
+                color = CockpitColors.NeonCyan,
+                fontSize = if (compact) 26.sp else 34.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(bottom = if (compact) 10.dp else 14.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val hours = elapsedSeconds / 3600
+        val mins = (elapsedSeconds % 3600) / 60
+        val secs = elapsedSeconds % 60
+        val durationStr = if (hours > 0) {
+            String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(Locale.getDefault(), "%02d:%02d", mins, secs)
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(CockpitColors.DarkElevated)
+                .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .padding(horizontal = 14.dp, vertical = 5.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "RIDE TIME",
+                    color = CockpitColors.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = durationStr,
+                    color = CockpitColors.NeonYellow,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomCockpitTray(
+    recentNotifications: List<NotificationPacket>,
+    onSelectNotification: (NotificationPacket) -> Unit,
+    onSendTestAlert: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CockpitColors.DarkSurface)
+            .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(18.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "RECENT ALERTS (${recentNotifications.size})",
+                color = CockpitColors.TextDim,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .clickable { onSendTestAlert() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "+ TEST ALERT",
+                    color = CockpitColors.NeonCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (recentNotifications.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No alerts on this ride yet • Safe travels",
+                    color = CockpitColors.TextDim,
+                    fontSize = 12.sp
+                )
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                recentNotifications.take(2).forEach { notif ->
+                    RecentNotificationItem(notif = notif, onClick = { onSelectNotification(notif) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentNotificationItem(
+    notif: NotificationPacket,
+    onClick: () -> Unit
+) {
+    val accentColor = remember(notif.accentColorHex) {
+        try {
+            Color(notif.accentColorHex.toColorInt())
+        } catch (_: Exception) {
+            CockpitColors.NeonCyan
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CockpitColors.DarkElevated)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accentColor)
+        )
+        Text(
+            text = notif.appName,
+            color = accentColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = notif.title,
+            color = CockpitColors.TextBright,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(notif.timestamp)),
+            color = CockpitColors.TextDim,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+private fun createTestPacket(): NotificationPacket = NotificationPacket(
+    id = "test_${System.currentTimeMillis()}",
+    packageName = "com.whatsapp",
+    appName = "WhatsApp",
+    title = "Alex Rider",
+    text = "Meeting at the mountain pass in 15 mins!",
+    accentColorHex = "#25D366",
+    isCall = false
+)
+
+private fun launchAndroidAutoOrHUR(context: Context) {
+    val pm = context.packageManager
+    val packages = listOf(
+        "gb.xxy.hr",
+        "gb.xxy.hrtrial",
+        "com.google.android.projection.gearhead"
+    )
+
+    for (pkg in packages) {
+        val launchIntent = pm.getLaunchIntentForPackage(pkg)
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launchIntent)
+            return
+        }
+    }
+
+    try {
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            android.net.Uri.parse("market://search?q=Headunit+Reloaded")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        context.startActivity(webIntent)
+    } catch (_: Exception) {
+    }
+}

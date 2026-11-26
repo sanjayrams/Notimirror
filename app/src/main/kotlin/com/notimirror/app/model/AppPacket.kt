@@ -1,0 +1,30 @@
+package com.notimirror.app.model
+
+import kotlinx.serialization.Polymorphic
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+sealed class AppPacket {
+
+    @Serializable
+    @SerialName("notif")
+    data class NotificationEvent(val notification: NotificationPacket) : AppPacket()
+
+    @Serializable
+    @SerialName("telemetry")
+    data class TelemetryEvent(val telemetry: TelemetryPacket) : AppPacket()
+
+    @Serializable
+    @SerialName("dismiss")
+    data class DismissEvent(val id: String) : AppPacket()
+
+    @Serializable
+    @SerialName("ping")
+    data class PingEvent(val timestamp: Long = System.currentTimeMillis()) : AppPacket()
+
+    @Serializable
+    @SerialName("pong")
+    data class PongEvent(val timestamp: Long = System.currentTimeMillis()) : AppPacket()
+}
+

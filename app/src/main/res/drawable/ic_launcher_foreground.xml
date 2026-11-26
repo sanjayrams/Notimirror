@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Neon Cyan Motorcycle Visor / Shield -->
+    <path
+        android:fillColor="#1100F0FF"
+        android:pathData="M54,24 L78,36 L74,64 C72,74 64,81 54,85 C44,81 36,74 34,64 L30,36 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#00F0FF"
+        android:strokeLineJoin="round" />
+
+    <!-- Dual Mirror Wave Arcs (Pocket <-> Bike Link) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41,45 C46,39 62,39 67,45"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Notification / Signal Pulse Bolt in Neon Yellow -->
+    <path
+        android:fillColor="#FFE600"
+        android:pathData="M56,46 L46,59 L53,59 L51,71 L62,56 L55,56 Z" />
+
+    <!-- Active Link Status Dot -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M54,32 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+</vector>
