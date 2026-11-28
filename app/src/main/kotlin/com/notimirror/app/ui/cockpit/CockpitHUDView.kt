@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -49,7 +50,12 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -84,6 +90,8 @@ import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.group.GroupStatus
 import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.ConnectionStatus
+import com.notimirror.app.model.MediaAction
+import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.ui.group.GroupSetupDialog
 import com.notimirror.app.ui.theme.CockpitColors
@@ -127,6 +135,7 @@ fun CockpitHUDView(
     val headsetStatus by bridgeManager.headsetStatus.collectAsState()
     val groupStatus by bridgeManager.groupRideManager.status.collectAsState()
     val groupMembers by bridgeManager.groupRideManager.members.collectAsState()
+    val mediaPlayback by bridgeManager.mediaPlayback.collectAsState()
 
     var showGroupDialog by remember { mutableStateOf(false) }
 
@@ -244,6 +253,15 @@ fun CockpitHUDView(
                             )
                         }
 
+                        AnimatedVisibility(visible = mediaPlayback != null) {
+                            mediaPlayback?.let { media ->
+                                NowPlayingBar(
+                                    media = media,
+                                    onCommand = { bridgeManager.sendMediaCommand(it) }
+                                )
+                            }
+                        }
+
                         GroupActionStrip(
                             groupStatus = groupStatus,
                             bridgeManager = bridgeManager,
@@ -321,6 +339,15 @@ fun CockpitHUDView(
                     )
                 }
 
+                AnimatedVisibility(visible = mediaPlayback != null) {
+                    mediaPlayback?.let { media ->
+                        NowPlayingBar(
+                            media = media,
+                            onCommand = { bridgeManager.sendMediaCommand(it) }
+                        )
+                    }
+                }
+
                 GroupActionStrip(
                     groupStatus = groupStatus,
                     bridgeManager = bridgeManager,
@@ -372,6 +399,98 @@ private fun AnimatedHeroZone(
             )
         } else {
             emptyContent()
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingBar(
+    media: MediaPlaybackPacket,
+    onCommand: (MediaAction) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CockpitColors.DarkSurface)
+            .border(
+                1.dp,
+                if (media.isPlaying) CockpitColors.WhatsAppGreen else CockpitColors.BorderSubtle,
+                RoundedCornerShape(16.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(CockpitColors.DarkElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = "Now Playing",
+                tint = if (media.isPlaying) CockpitColors.WhatsAppGreen else CockpitColors.TextDim,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = media.trackTitle,
+                color = CockpitColors.TextBright,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = listOfNotNull(
+                    media.artist.takeIf { it.isNotBlank() },
+                    media.appName
+                ).joinToString(" • "),
+                color = CockpitColors.TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            IconButton(
+                onClick = { onCommand(MediaAction.PREVIOUS) },
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(CockpitColors.DarkElevated)
+            ) {
+                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = CockpitColors.TextBright, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = { onCommand(MediaAction.PLAY_PAUSE) },
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (media.isPlaying) CockpitColors.WhatsAppGreen else CockpitColors.NeonCyan)
+            ) {
+                Icon(
+                    imageVector = if (media.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play/Pause",
+                    tint = CockpitColors.PureBlack,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = { onCommand(MediaAction.NEXT) },
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(CockpitColors.DarkElevated)
+            ) {
+                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = CockpitColors.TextBright, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

@@ -28,6 +28,7 @@ import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.service.BluetoothBridgeService
 import com.notimirror.app.ui.cockpit.CockpitHUDView
 import com.notimirror.app.ui.sender.SenderView
+import com.notimirror.app.ui.setup.RiderNameScreen
 import com.notimirror.app.ui.setup.RoleSelectionScreen
 import com.notimirror.app.ui.theme.CockpitColors
 import com.notimirror.app.ui.theme.NotiMirrorTheme
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
                         .background(CockpitColors.PureBlack),
                     color = CockpitColors.PureBlack
                 ) {
+                    val hasSetRiderName by bridgeManager.hasSetRiderName.collectAsState()
                     val currentRole by bridgeManager.deviceRole.collectAsState()
                     var isConfiguringRole by remember {
                         mutableStateOf(
@@ -67,28 +69,37 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Snappy 120fps screen transitions
+                    // Snappy 120fps screen transitions: Name -> Role Selection -> Active Dashboard
+                    val screenTarget = when {
+                        !hasSetRiderName -> "NAME_ONBOARDING"
+                        isConfiguringRole -> "ROLE_SELECTION"
+                        else -> currentRole.name
+                    }
+
                     AnimatedContent(
-                        targetState = if (isConfiguringRole) DeviceRole.UNSET else currentRole,
+                        targetState = screenTarget,
                         transitionSpec = {
                             fadeIn(animationSpec = tween(180)).togetherWith(fadeOut(animationSpec = tween(180)))
                         },
                         label = "MainScreenRoleSwitch"
-                    ) { role ->
-                        when (role) {
-                            DeviceRole.RECEIVER -> {
+                    ) { target ->
+                        when (target) {
+                            "NAME_ONBOARDING" -> {
+                                RiderNameScreen(bridgeManager = bridgeManager)
+                            }
+                            DeviceRole.RECEIVER.name -> {
                                 CockpitHUDView(
                                     bridgeManager = bridgeManager,
                                     onOpenSettings = { isConfiguringRole = true }
                                 )
                             }
-                            DeviceRole.SENDER -> {
+                            DeviceRole.SENDER.name -> {
                                 SenderView(
                                     bridgeManager = bridgeManager,
                                     onSwitchRole = { isConfiguringRole = true }
                                 )
                             }
-                            DeviceRole.UNSET -> {
+                            else -> {
                                 RoleSelectionScreen(
                                     bridgeManager = bridgeManager,
                                     onRoleConfirmed = { isConfiguringRole = false }

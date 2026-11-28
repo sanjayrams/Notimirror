@@ -1,13 +1,21 @@
 package com.notimirror.app.service
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.os.Build
 import android.util.Log
 import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.model.DeviceRole
+import com.notimirror.app.model.MediaAction
+import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
 
 class NotiMirrorListenerService : NotificationListenerService() {
@@ -17,10 +25,111 @@ class NotiMirrorListenerService : NotificationListenerService() {
     }
 
     private val bridgeManager: BridgeManager by lazy { BridgeManager.getInstance(applicationContext) }
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var activeMediaController: MediaController? = null
+
+    private val mediaCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            publishCurrentMediaState()
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            publishCurrentMediaState()
+        }
+    }
+
+    private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        attachToPrimaryMediaController(controllers)
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.i(TAG, "NotificationListener connected successfully!")
+        setupMediaSessionMirroring()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        teardownMediaSessionMirroring()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        teardownMediaSessionMirroring()
+    }
+
+    private fun setupMediaSessionMirroring() {
+        try {
+            val component = ComponentName(this, NotiMirrorListenerService::class.java)
+            val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
+            mediaSessionManager = msm
+            msm.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
+            attachToPrimaryMediaController(msm.getActiveSessions(component))
+
+            bridgeManager.onMediaCommandListener = { action ->
+                val controls = activeMediaController?.transportControls
+                val state = activeMediaController?.playbackState?.state
+                when (action) {
+                    MediaAction.PLAY_PAUSE -> {
+                        if (state == PlaybackState.STATE_PLAYING) controls?.pause() else controls?.play()
+                    }
+                    MediaAction.NEXT -> controls?.skipToNext()
+                    MediaAction.PREVIOUS -> controls?.skipToPrevious()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to attach MediaSessionManager: ${e.message}")
+        }
+    }
+
+    private fun teardownMediaSessionMirroring() {
+        try {
+            activeMediaController?.unregisterCallback(mediaCallback)
+            mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+        } catch (_: Exception) {
+        }
+        activeMediaController = null
+        bridgeManager.onMediaCommandListener = null
+    }
+
+    private fun attachToPrimaryMediaController(controllers: List<MediaController>?) {
+        activeMediaController?.unregisterCallback(mediaCallback)
+        val primary = controllers?.firstOrNull {
+            val st = it.playbackState?.state
+            st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING
+        } ?: controllers?.firstOrNull()
+
+        activeMediaController = primary
+        primary?.registerCallback(mediaCallback)
+        publishCurrentMediaState()
+    }
+
+    private fun publishCurrentMediaState() {
+        if (bridgeManager.deviceRole.value != DeviceRole.SENDER) return
+        val controller = activeMediaController ?: return
+        val meta = controller.metadata
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim().orEmpty()
+        if (title.isBlank()) return
+
+        val appLabel = try {
+            val appInfo = packageManager.getApplicationInfo(controller.packageName, 0)
+            packageManager.getApplicationLabel(appInfo).toString()
+        } catch (_: Exception) {
+            controller.packageName.substringAfterLast('.')
+        }
+
+        val isPlaying = controller.playbackState?.state == PlaybackState.STATE_PLAYING ||
+            controller.playbackState?.state == PlaybackState.STATE_BUFFERING
+
+        bridgeManager.sendMediaPlayback(
+            MediaPlaybackPacket(
+                trackTitle = title,
+                artist = artist,
+                appName = appLabel,
+                isPlaying = isPlaying
+            )
+        )
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

@@ -15,6 +15,8 @@ import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.ConnectionInfo
 import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.model.GroupBeaconPacket
+import com.notimirror.app.model.MediaAction
+import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.model.TelemetryPacket
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,7 @@ class BridgeManager private constructor(private val context: Context) {
         private const val KEY_BRIDGE_ENABLED = "key_bridge_enabled"
         private const val KEY_AUDIO_ROUTE_MODE = "key_audio_route_mode"
         private const val KEY_RIDER_NAME = "key_rider_name"
+        private const val KEY_RIDER_NAME_SET = "key_rider_name_set"
         private const val KEY_INTERCOM_BRAND = "key_intercom_brand"
 
         @Volatile
@@ -83,8 +86,16 @@ class BridgeManager private constructor(private val context: Context) {
     private val _audioRouteMode = MutableStateFlow(loadAudioRouteMode())
     val audioRouteMode: StateFlow<AudioRouteMode> = _audioRouteMode.asStateFlow()
 
-    private val _riderName = MutableStateFlow(prefs.getString(KEY_RIDER_NAME, "Rider 1") ?: "Rider 1")
+    private val _riderName = MutableStateFlow(prefs.getString(KEY_RIDER_NAME, "") ?: "")
     val riderName: StateFlow<String> = _riderName.asStateFlow()
+
+    private val _hasSetRiderName = MutableStateFlow(prefs.getBoolean(KEY_RIDER_NAME_SET, false))
+    val hasSetRiderName: StateFlow<Boolean> = _hasSetRiderName.asStateFlow()
+
+    private val _mediaPlayback = MutableStateFlow<MediaPlaybackPacket?>(null)
+    val mediaPlayback: StateFlow<MediaPlaybackPacket?> = _mediaPlayback.asStateFlow()
+
+    var onMediaCommandListener: ((MediaAction) -> Unit)? = null
 
     private val _intercomBrand = MutableStateFlow(prefs.getString(KEY_INTERCOM_BRAND, "Cardo / Sena / Edyell") ?: "Cardo / Sena / Edyell")
     val intercomBrand: StateFlow<String> = _intercomBrand.asStateFlow()
@@ -165,6 +176,12 @@ class BridgeManager private constructor(private val context: Context) {
             }
             is AppPacket.PongEvent -> {
                 // Heartbeat alive
+            }
+            is AppPacket.MediaPlaybackEvent -> {
+                _mediaPlayback.value = packet.media
+            }
+            is AppPacket.MediaCommandEvent -> {
+                onMediaCommandListener?.invoke(packet.action)
             }
         }
     }
@@ -257,12 +274,28 @@ class BridgeManager private constructor(private val context: Context) {
     }
 
     fun setRiderIdentity(name: String, brand: String) {
-        _riderName.value = name
+        val cleanName = name.trim().ifBlank { "Rider" }
+        _riderName.value = cleanName
         _intercomBrand.value = brand
+        _hasSetRiderName.value = true
         prefs.edit()
-            .putString(KEY_RIDER_NAME, name)
+            .putString(KEY_RIDER_NAME, cleanName)
+            .putBoolean(KEY_RIDER_NAME_SET, true)
             .putString(KEY_INTERCOM_BRAND, brand)
             .apply()
+    }
+
+    fun sendMediaPlayback(media: MediaPlaybackPacket) {
+        _mediaPlayback.value = media
+        scope.launch {
+            bluetoothController.sendPacket(AppPacket.MediaPlaybackEvent(media))
+        }
+    }
+
+    fun sendMediaCommand(action: MediaAction) {
+        scope.launch {
+            bluetoothController.sendPacket(AppPacket.MediaCommandEvent(action))
+        }
     }
 
     fun sendGroupBeacon(type: BeaconType) {

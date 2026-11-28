@@ -26,5 +26,13 @@ sealed class AppPacket {
     @Serializable
     @SerialName("pong")
     data class PongEvent(val timestamp: Long = System.currentTimeMillis()) : AppPacket()
+
+    @Serializable
+    @SerialName("media")
+    data class MediaPlaybackEvent(val media: MediaPlaybackPacket) : AppPacket()
+
+    @Serializable
+    @SerialName("media_cmd")
+    data class MediaCommandEvent(val action: MediaAction) : AppPacket()
 }
 

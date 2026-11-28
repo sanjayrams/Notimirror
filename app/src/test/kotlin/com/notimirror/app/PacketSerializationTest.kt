@@ -5,6 +5,8 @@ import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.GroupBeaconPacket
 import com.notimirror.app.model.GroupPacket
 import com.notimirror.app.model.GroupVoicePacket
+import com.notimirror.app.model.MediaAction
+import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.model.TelemetryPacket
 import kotlinx.serialization.encodeToString
@@ -91,6 +93,27 @@ class PacketSerializationTest {
         val decodedVoice = json.decodeFromString<GroupPacket>(json.encodeToString(voice))
         assertTrue(decodedVoice is GroupPacket.VoiceEvent)
         assertEquals("Edyell C6", (decodedVoice as GroupPacket.VoiceEvent).voice.intercomBrand)
+    }
+
+    @Test
+    fun testMediaPlaybackAndCommandSerialization() {
+        val media: AppPacket = AppPacket.MediaPlaybackEvent(
+            MediaPlaybackPacket(
+                trackTitle = "Blinding Lights",
+                artist = "The Weeknd",
+                appName = "Spotify",
+                isPlaying = true
+            )
+        )
+        val decodedMedia = json.decodeFromString<AppPacket>(json.encodeToString(media))
+        assertTrue(decodedMedia is AppPacket.MediaPlaybackEvent)
+        assertEquals("Blinding Lights", (decodedMedia as AppPacket.MediaPlaybackEvent).media.trackTitle)
+        assertTrue(decodedMedia.media.isPlaying)
+
+        val cmd: AppPacket = AppPacket.MediaCommandEvent(MediaAction.NEXT)
+        val decodedCmd = json.decodeFromString<AppPacket>(json.encodeToString(cmd))
+        assertTrue(decodedCmd is AppPacket.MediaCommandEvent)
+        assertEquals(MediaAction.NEXT, (decodedCmd as AppPacket.MediaCommandEvent).action)
     }
 }
 
