@@ -138,6 +138,7 @@ fun CockpitHUDView(
     val mediaPlayback by bridgeManager.mediaPlayback.collectAsState()
 
     var showGroupDialog by remember { mutableStateOf(false) }
+    var showAndroidAutoDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(audioRouteMode) {
         ttsManager.routeMode = audioRouteMode
@@ -198,6 +199,16 @@ fun CockpitHUDView(
         )
     }
 
+    if (showAndroidAutoDialog) {
+        AndroidAutoSwitchDialog(
+            onLaunchHUR = {
+                showAndroidAutoDialog = false
+                launchAndroidAutoOrHUR(context)
+            },
+            onDismiss = { showAndroidAutoDialog = false }
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -222,7 +233,7 @@ fun CockpitHUDView(
                 onToggleTts = { bridgeManager.setTtsEnabled(!isTtsEnabled) },
                 onOpenGroup = { showGroupDialog = true },
                 onOpenSettings = onOpenSettings,
-                onLaunchAndroidAuto = { launchAndroidAutoOrHUR(context) }
+                onLaunchAndroidAuto = { showAndroidAutoDialog = true }
             )
 
             if (isLandscape) {
@@ -752,12 +763,23 @@ private fun TopCockpitBar(
                     .clickable { onLaunchAndroidAuto() }
                     .padding(horizontal = 7.dp, vertical = 4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.DirectionsCar,
-                    contentDescription = "Android Auto",
-                    tint = CockpitColors.NeonCyan,
-                    modifier = Modifier.size(15.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DirectionsCar,
+                        contentDescription = "Android Auto",
+                        tint = CockpitColors.NeonCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "AA",
+                        color = CockpitColors.NeonCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
             }
         }
 
@@ -1148,6 +1170,88 @@ private fun RecentNotificationItem(
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace
         )
+    }
+}
+
+@Composable
+private fun AndroidAutoSwitchDialog(
+    onLaunchHUR: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(CockpitColors.DarkSurface)
+                .border(1.5.dp, CockpitColors.BorderSubtle, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = CockpitColors.NeonCyan)
+                    Text(
+                        text = "ANDROID AUTO MODE",
+                        color = CockpitColors.TextBright,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = CockpitColors.TextBright)
+                }
+            }
+
+            Text(
+                text = "Switches this mounted screen to Wireless Android Auto (Headunit Reloaded) for full Google Maps / Waze navigation.",
+                color = CockpitColors.TextMuted,
+                fontSize = 13.sp
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .border(1.dp, CockpitColors.SignalGreen, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "HELMET MUSIC ON MAIN PHONE",
+                    color = CockpitColors.SignalGreen,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "Keep your Bluetooth Helmet paired to your Main Phone. In Headunit Reloaded Settings → Audio, uncheck \"Enable Audio Sink\" so music & calls stay in your helmet with zero lag.",
+                    color = CockpitColors.TextBright,
+                    fontSize = 12.sp
+                )
+            }
+
+            androidx.compose.material3.Button(
+                onClick = onLaunchHUR,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = CockpitColors.NeonCyan,
+                    contentColor = CockpitColors.PureBlack
+                )
+            ) {
+                Text("LAUNCH ANDROID AUTO (HUR)", fontWeight = FontWeight.Black)
+            }
+        }
     }
 }
 

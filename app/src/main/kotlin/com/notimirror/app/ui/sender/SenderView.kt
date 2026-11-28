@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -78,6 +80,7 @@ fun SenderView(
     val connectionInfo by bridgeManager.connectionInfo.collectAsState()
     val telemetry by bridgeManager.telemetry.collectAsState()
     val whitelistedApps by bridgeManager.whitelistedApps.collectAsState()
+    val headsetStatus by bridgeManager.headsetStatus.collectAsState()
 
     var isNotificationAccessGranted by remember {
         mutableStateOf(isNotificationServiceEnabled(context))
@@ -333,6 +336,92 @@ fun SenderView(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+            }
+        }
+
+        // Android Auto + Helmet Music Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(CockpitColors.DarkSurface)
+                .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = CockpitColors.NeonCyan, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "ANDROID AUTO & HELMET MUSIC",
+                    color = CockpitColors.TextBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Headset,
+                    contentDescription = null,
+                    tint = if (headsetStatus.isConnected) CockpitColors.SignalGreen else CockpitColors.NeonYellow,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (headsetStatus.isConnected) {
+                        "Helmet BT Connected: ${headsetStatus.deviceName ?: "Bluetooth Audio"}"
+                    } else {
+                        "Connect your Bluetooth Helmet to this Main Phone for music & calls"
+                    },
+                    color = if (headsetStatus.isConnected) CockpitColors.SignalGreen else CockpitColors.NeonYellow,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Text(
+                text = "When using Wireless Android Auto on your mounted bike phone, music and calls stay routed directly from this phone to your helmet.",
+                color = CockpitColors.TextDim,
+                fontSize = 12.sp
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val aaIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.projection.gearhead")
+                            ?: Intent(Settings.ACTION_SETTINGS)
+                        aaIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(aaIntent)
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.DarkElevated, contentColor = CockpitColors.NeonCyan)
+                ) {
+                    Text("AA Server", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.DarkElevated, contentColor = CockpitColors.TextBright)
+                ) {
+                    Text("Hotspot", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
