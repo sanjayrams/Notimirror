@@ -22,11 +22,20 @@ import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.model.TelemetryPacket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+enum class RideState {
+    IDLE,
+    RIDING,
+    PAUSED
+}
 
 class BridgeManager private constructor(private val context: Context) {
 
@@ -42,6 +51,7 @@ class BridgeManager private constructor(private val context: Context) {
         private const val KEY_RIDER_NAME = "key_rider_name"
         private const val KEY_RIDER_NAME_SET = "key_rider_name_set"
         private const val KEY_INTERCOM_BRAND = "key_intercom_brand"
+        private const val KEY_AUTO_DETECT_RIDE = "key_auto_detect_ride"
 
         @Volatile
         private var instance: BridgeManager? = null
@@ -102,6 +112,18 @@ class BridgeManager private constructor(private val context: Context) {
     private val _isPttActive = MutableStateFlow(false)
     val isPttActive: StateFlow<Boolean> = _isPttActive.asStateFlow()
 
+    private val _rideState = MutableStateFlow(RideState.IDLE)
+    val rideState: StateFlow<RideState> = _rideState.asStateFlow()
+
+    private val _rideElapsedSeconds = MutableStateFlow(0L)
+    val rideElapsedSeconds: StateFlow<Long> = _rideElapsedSeconds.asStateFlow()
+
+    private val _autoDetectRide = MutableStateFlow(prefs.getBoolean(KEY_AUTO_DETECT_RIDE, true))
+    val autoDetectRide: StateFlow<Boolean> = _autoDetectRide.asStateFlow()
+
+    private var rideTimerJob: Job? = null
+    private var previousBtStatus = com.notimirror.app.model.ConnectionStatus.DISCONNECTED
+
     var onMediaCommandListener: ((MediaAction) -> Unit)? = null
 
     private val _intercomBrand = MutableStateFlow(prefs.getString(KEY_INTERCOM_BRAND, "Cardo / Sena / Edyell") ?: "Cardo / Sena / Edyell")
@@ -161,6 +183,25 @@ class BridgeManager private constructor(private val context: Context) {
                     routeMode = _audioRouteMode.value,
                     onDuckChanged = { ducking -> sendDuckMusic(ducking) }
                 )
+            }
+        }
+        // Auto-detect ride start/pause when Pocket Phone connects/disconnects over Bluetooth
+        scope.launch {
+            connectionInfo.collect { info ->
+                if (_autoDetectRide.value && _deviceRole.value == DeviceRole.RECEIVER) {
+                    if (info.status == com.notimirror.app.model.ConnectionStatus.CONNECTED &&
+                        previousBtStatus != com.notimirror.app.model.ConnectionStatus.CONNECTED &&
+                        _rideState.value != RideState.RIDING
+                    ) {
+                        startRide()
+                    } else if (info.status == com.notimirror.app.model.ConnectionStatus.DISCONNECTED &&
+                        previousBtStatus == com.notimirror.app.model.ConnectionStatus.CONNECTED &&
+                        _rideState.value == RideState.RIDING
+                    ) {
+                        pauseRide()
+                    }
+                }
+                previousBtStatus = info.status
             }
         }
     }
@@ -336,6 +377,37 @@ class BridgeManager private constructor(private val context: Context) {
                 AppPacket.NavTurnEvent(NavTurnPacket(distance = "", instruction = "", isActive = false))
             )
         }
+    }
+
+    fun startRide() {
+        if (_rideState.value == RideState.RIDING) return
+        _rideState.value = RideState.RIDING
+        rideTimerJob?.cancel()
+        rideTimerJob = scope.launch {
+            while (isActive && _rideState.value == RideState.RIDING) {
+                delay(1000L)
+                _rideElapsedSeconds.value += 1L
+            }
+        }
+    }
+
+    fun pauseRide() {
+        if (_rideState.value != RideState.RIDING) return
+        _rideState.value = RideState.PAUSED
+        rideTimerJob?.cancel()
+        rideTimerJob = null
+    }
+
+    fun stopAndResetRide() {
+        rideTimerJob?.cancel()
+        rideTimerJob = null
+        _rideState.value = RideState.IDLE
+        _rideElapsedSeconds.value = 0L
+    }
+
+    fun setAutoDetectRide(enabled: Boolean) {
+        _autoDetectRide.value = enabled
+        prefs.edit().putBoolean(KEY_AUTO_DETECT_RIDE, enabled).apply()
     }
 
     fun togglePttRecording() {

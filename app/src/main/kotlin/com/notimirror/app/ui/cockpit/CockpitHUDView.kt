@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -87,6 +88,7 @@ import androidx.core.graphics.toColorInt
 import com.notimirror.app.audio.HeadsetStatus
 import com.notimirror.app.audio.TTSManager
 import com.notimirror.app.data.BridgeManager
+import com.notimirror.app.data.RideState
 import com.notimirror.app.group.GroupStatus
 import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.ConnectionStatus
@@ -137,6 +139,9 @@ fun CockpitHUDView(
     val groupStatus by bridgeManager.groupRideManager.status.collectAsState()
     val groupMembers by bridgeManager.groupRideManager.members.collectAsState()
     val mediaPlayback by bridgeManager.mediaPlayback.collectAsState()
+    val rideState by bridgeManager.rideState.collectAsState()
+    val rideElapsedSeconds by bridgeManager.rideElapsedSeconds.collectAsState()
+    val autoDetectRide by bridgeManager.autoDetectRide.collectAsState()
 
     var showGroupDialog by remember { mutableStateOf(false) }
     var showAndroidAutoDialog by remember { mutableStateOf(false) }
@@ -164,15 +169,12 @@ fun CockpitHUDView(
         }
     }
 
-    // Ride timer & digital clock
+    // Digital clock tick
     var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val startTime = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var elapsedSeconds by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(Unit) {
         while (true) {
             currentTime = System.currentTimeMillis()
-            elapsedSeconds = (SystemClock.elapsedRealtime() - startTime.longValue) / 1000
             delay(1000)
         }
     }
@@ -282,7 +284,13 @@ fun CockpitHUDView(
                             RestingCockpitDisplay(
                                 timeStr = timeFormat.format(Date(currentTime)),
                                 secStr = secondsFormat.format(Date(currentTime)),
-                                elapsedSeconds = elapsedSeconds,
+                                elapsedSeconds = rideElapsedSeconds,
+                                rideState = rideState,
+                                autoDetectRide = autoDetectRide,
+                                onStartRide = { bridgeManager.startRide() },
+                                onPauseRide = { bridgeManager.pauseRide() },
+                                onStopRide = { bridgeManager.stopAndResetRide() },
+                                onToggleAutoDetect = { bridgeManager.setAutoDetectRide(!autoDetectRide) },
                                 compact = true
                             )
                         }
@@ -366,7 +374,13 @@ fun CockpitHUDView(
                             RestingCockpitDisplay(
                                 timeStr = timeFormat.format(Date(currentTime)),
                                 secStr = secondsFormat.format(Date(currentTime)),
-                                elapsedSeconds = elapsedSeconds,
+                                elapsedSeconds = rideElapsedSeconds,
+                                rideState = rideState,
+                                autoDetectRide = autoDetectRide,
+                                onStartRide = { bridgeManager.startRide() },
+                                onPauseRide = { bridgeManager.pauseRide() },
+                                onStopRide = { bridgeManager.stopAndResetRide() },
+                                onToggleAutoDetect = { bridgeManager.setAutoDetectRide(!autoDetectRide) },
                                 compact = false
                             )
                         }
@@ -999,6 +1013,12 @@ private fun RestingCockpitDisplay(
     timeStr: String,
     secStr: String,
     elapsedSeconds: Long,
+    rideState: RideState,
+    autoDetectRide: Boolean,
+    onStartRide: () -> Unit,
+    onPauseRide: () -> Unit,
+    onStopRide: () -> Unit,
+    onToggleAutoDetect: () -> Unit,
     compact: Boolean
 ) {
     Column(
@@ -1028,7 +1048,7 @@ private fun RestingCockpitDisplay(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         val hours = elapsedSeconds / 3600
         val mins = (elapsedSeconds % 3600) / 60
@@ -1039,32 +1059,104 @@ private fun RestingCockpitDisplay(
             String.format(Locale.getDefault(), "%02d:%02d", mins, secs)
         }
 
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(CockpitColors.DarkElevated)
-                .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 5.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Ride Timer + Start/Pause Pill
             Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .border(
+                        1.dp,
+                        when (rideState) {
+                            RideState.RIDING -> CockpitColors.SignalGreen
+                            RideState.PAUSED -> CockpitColors.NeonYellow
+                            RideState.IDLE -> CockpitColors.BorderSubtle
+                        },
+                        RoundedCornerShape(20.dp)
+                    )
+                    .clickable {
+                        if (rideState == RideState.RIDING) onPauseRide() else onStartRide()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "RIDE TIME",
-                    color = CockpitColors.TextDim,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
+                Icon(
+                    imageVector = if (rideState == RideState.RIDING) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (rideState == RideState.RIDING) "Pause Ride" else "Start Ride",
+                    tint = when (rideState) {
+                        RideState.RIDING -> CockpitColors.SignalGreen
+                        RideState.PAUSED -> CockpitColors.NeonYellow
+                        RideState.IDLE -> CockpitColors.NeonCyan
+                    },
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = durationStr,
-                    color = CockpitColors.NeonYellow,
-                    fontSize = 14.sp,
+                    text = when (rideState) {
+                        RideState.IDLE -> "START RIDE"
+                        RideState.RIDING -> "RIDE $durationStr"
+                        RideState.PAUSED -> "PAUSED $durationStr"
+                    },
+                    color = when (rideState) {
+                        RideState.IDLE -> CockpitColors.NeonCyan
+                        RideState.RIDING -> CockpitColors.SignalGreen
+                        RideState.PAUSED -> CockpitColors.NeonYellow
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+
+            // Stop / Reset button when ride is active or paused
+            if (rideState != RideState.IDLE) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(CockpitColors.DarkElevated)
+                        .border(1.dp, CockpitColors.HazardRed, CircleShape)
+                        .clickable { onStopRide() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Stop,
+                        contentDescription = "Stop & Reset Ride",
+                        tint = CockpitColors.HazardRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            // Auto-Detect Toggle Pill
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .border(
+                        1.dp,
+                        if (autoDetectRide) CockpitColors.NeonCyan else CockpitColors.BorderSubtle,
+                        RoundedCornerShape(14.dp)
+                    )
+                    .clickable { onToggleAutoDetect() }
+                    .padding(horizontal = 9.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = if (autoDetectRide) "AUTO ON" else "MANUAL",
+                    color = if (autoDetectRide) CockpitColors.NeonCyan else CockpitColors.TextDim,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
             }
+
+            InfoTipButton(
+                title = "RIDE TIMER & AUTO-DETECT",
+                description = "• Tap START RIDE / RIDE to start or pause your trip timer anytime, or tap the red Stop icon to reset.\n\n• When AUTO ON is enabled, your ride timer automatically starts when your Main Phone connects via Bluetooth and pauses if it disconnects."
+            )
         }
     }
 }
