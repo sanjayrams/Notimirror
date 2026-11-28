@@ -68,6 +68,8 @@ import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.service.BluetoothBridgeService
 import com.notimirror.app.ui.components.InfoTipButton
+import com.notimirror.app.ui.components.TutorialButton
+import com.notimirror.app.ui.components.TutorialDialog
 import com.notimirror.app.ui.theme.CockpitColors
 import com.notimirror.app.update.UpdateState
 
@@ -128,6 +130,11 @@ fun RoleSelectionScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        var showTutorial by remember { mutableStateOf(false) }
+        if (showTutorial) {
+            TutorialDialog(onDismiss = { showTutorial = false })
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,10 +148,16 @@ fun RoleSelectionScreen(
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.sp
             )
-            InfoTipButton(
-                title = "HOW THE TWO PHONES WORK",
-                description = "• Main Pocket Phone: Stays safely in your jacket, reads calls, WhatsApp & Spotify, and sends them over offline Bluetooth.\n\n• Bike Cockpit Display: Mounts on your handlebars, shows large glanceable alerts, music controls, and group intercom beacons."
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TutorialButton(onClick = { showTutorial = true })
+                InfoTipButton(
+                    title = "HOW THE TWO PHONES WORK",
+                    description = "• Main Pocket Phone: Stays safely in your jacket, reads calls, WhatsApp & Spotify, and sends them over offline Bluetooth.\n\n• Bike Cockpit Display: Mounts on your handlebars, shows large glanceable alerts, music controls, and group intercom beacons."
+                )
+            }
         }
         Text(
             text = "Select what this phone will be doing during your ride:",

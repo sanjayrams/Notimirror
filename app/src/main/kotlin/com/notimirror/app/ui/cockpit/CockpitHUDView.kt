@@ -97,6 +97,8 @@ import com.notimirror.app.model.MediaAction
 import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.ui.components.InfoTipButton
+import com.notimirror.app.ui.components.TutorialButton
+import com.notimirror.app.ui.components.TutorialDialog
 import com.notimirror.app.ui.group.GroupSetupDialog
 import com.notimirror.app.ui.theme.CockpitColors
 import kotlinx.coroutines.delay
@@ -146,7 +148,7 @@ fun CockpitHUDView(
     val isSoloMode = bridgeManager.deviceRole.collectAsState().value == DeviceRole.SOLO
 
     var showGroupDialog by remember { mutableStateOf(false) }
-    var showAndroidAutoDialog by remember { mutableStateOf(false) }
+    var showTutorialDialog by remember { mutableStateOf(false) }
     var isAutoDashboardMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(audioRouteMode) {
@@ -206,22 +208,8 @@ fun CockpitHUDView(
         )
     }
 
-    if (showAndroidAutoDialog) {
-        RideNavDialog(
-            onLaunchMaps = {
-                showAndroidAutoDialog = false
-                launchPackageOrPlayStore(context, "com.google.android.apps.maps", "Google Maps")
-            },
-            onLaunchWaze = {
-                showAndroidAutoDialog = false
-                launchPackageOrPlayStore(context, "com.waze", "Waze")
-            },
-            onLaunchHUR = {
-                showAndroidAutoDialog = false
-                launchAndroidAutoOrHUR(context)
-            },
-            onDismiss = { showAndroidAutoDialog = false }
-        )
+    if (showTutorialDialog) {
+        TutorialDialog(onDismiss = { showTutorialDialog = false })
     }
 
     Box(
@@ -247,6 +235,7 @@ fun CockpitHUDView(
                 groupCount = groupMembers.size,
                 onToggleTts = { bridgeManager.setTtsEnabled(!isTtsEnabled) },
                 onOpenGroup = { showGroupDialog = true },
+                onOpenTutorial = { showTutorialDialog = true },
                 onOpenSettings = onOpenSettings,
                 onLaunchAndroidAuto = { isAutoDashboardMode = !isAutoDashboardMode },
                 isAutoDashboardMode = isAutoDashboardMode,
@@ -722,6 +711,7 @@ private fun TopCockpitBar(
     groupCount: Int,
     onToggleTts: () -> Unit,
     onOpenGroup: () -> Unit,
+    onOpenTutorial: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchAndroidAuto: () -> Unit,
     isAutoDashboardMode: Boolean = false,
@@ -911,6 +901,8 @@ private fun TopCockpitBar(
                     modifier = Modifier.size(18.dp)
                 )
             }
+
+            TutorialButton(onClick = onOpenTutorial)
 
             IconButton(
                 onClick = onOpenSettings,

@@ -68,6 +68,8 @@ import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.service.BluetoothBridgeService
 import com.notimirror.app.service.NotiMirrorListenerService
 import com.notimirror.app.ui.components.InfoTipButton
+import com.notimirror.app.ui.components.TutorialButton
+import com.notimirror.app.ui.components.TutorialDialog
 import com.notimirror.app.ui.theme.CockpitColors
 import kotlinx.coroutines.delay
 
@@ -113,13 +115,18 @@ fun SenderView(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        var showTutorial by remember { mutableStateOf(false) }
+        if (showTutorial) {
+            TutorialDialog(onDismiss = { showTutorial = false })
+        }
+
         // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "POCKET SENDER",
                     color = CockpitColors.TextBright,
@@ -135,7 +142,12 @@ fun SenderView(
                 )
             }
 
-            OutlinedButton(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TutorialButton(onClick = { showTutorial = true })
+                OutlinedButton(
                 onClick = onSwitchRole,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = CockpitColors.NeonCyan)
@@ -143,6 +155,7 @@ fun SenderView(
                 Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.size(6.dp))
                 Text("Role", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             }
         }
 
