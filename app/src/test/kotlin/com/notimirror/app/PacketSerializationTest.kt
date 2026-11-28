@@ -1,5 +1,6 @@
 package com.notimirror.app
 
+import com.notimirror.app.group.BleMeshExtender
 import com.notimirror.app.model.AppPacket
 import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.GroupBeaconPacket
@@ -114,6 +115,17 @@ class PacketSerializationTest {
         val decodedCmd = json.decodeFromString<AppPacket>(json.encodeToString(cmd))
         assertTrue(decodedCmd is AppPacket.MediaCommandEvent)
         assertEquals(MediaAction.NEXT, (decodedCmd as AppPacket.MediaCommandEvent).action)
+    }
+
+    @Test
+    fun testBleMeshBinaryEncoding() {
+        val raw = BleMeshExtender.encodePacket(123456, 6, BeaconType.HAZARD, "Sanjay")
+        val decoded = BleMeshExtender.decodePacket(raw)
+        assertTrue(decoded != null)
+        assertEquals(123456, decoded?.msgId)
+        assertEquals(6, decoded?.ttl)
+        assertEquals(BeaconType.HAZARD, decoded?.type)
+        assertEquals("Sanjay", decoded?.senderName)
     }
 }
 

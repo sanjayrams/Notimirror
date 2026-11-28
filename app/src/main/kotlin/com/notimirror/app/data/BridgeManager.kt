@@ -7,6 +7,7 @@ import com.notimirror.app.audio.HeadsetStatus
 import com.notimirror.app.audio.IntercomAudioManager
 import com.notimirror.app.audio.VoicePTTManager
 import com.notimirror.app.bluetooth.BluetoothController
+import com.notimirror.app.group.BleMeshExtender
 import com.notimirror.app.group.GroupRideManager
 import com.notimirror.app.update.AppUpdater
 import com.notimirror.app.model.AppPacket
@@ -54,6 +55,7 @@ class BridgeManager private constructor(private val context: Context) {
         private const val KEY_AUTO_DETECT_RIDE = "key_auto_detect_ride"
         private const val KEY_VOX_THRESHOLD = "key_vox_threshold"
         private const val KEY_USE_BT_MIC = "key_use_bt_mic"
+        private const val KEY_MESH_EXTENDER = "key_mesh_extender"
 
         @Volatile
         private var instance: BridgeManager? = null
@@ -72,6 +74,7 @@ class BridgeManager private constructor(private val context: Context) {
     val intercomAudioManager = IntercomAudioManager(context)
     val voicePTTManager = VoicePTTManager(intercomAudioManager)
     val groupRideManager = GroupRideManager()
+    val bleMeshExtender = BleMeshExtender(context)
     val appUpdater = AppUpdater(context)
 
     val headsetStatus: StateFlow<HeadsetStatus> = intercomAudioManager.headsetStatus
@@ -132,6 +135,9 @@ class BridgeManager private constructor(private val context: Context) {
     private val _useBluetoothMic = MutableStateFlow(prefs.getBoolean(KEY_USE_BT_MIC, true))
     val useBluetoothMic: StateFlow<Boolean> = _useBluetoothMic.asStateFlow()
 
+    private val _isMeshExtenderEnabled = MutableStateFlow(prefs.getBoolean(KEY_MESH_EXTENDER, true))
+    val isMeshExtenderEnabled: StateFlow<Boolean> = _isMeshExtenderEnabled.asStateFlow()
+
     private var rideTimerJob: Job? = null
     private var previousBtStatus = com.notimirror.app.model.ConnectionStatus.DISCONNECTED
 
@@ -168,21 +174,27 @@ class BridgeManager private constructor(private val context: Context) {
                 handleIncomingPacket(packet)
             }
         }
-        // Listen to incoming group ride beacons
+        // Listen to incoming group ride beacons (Wi-Fi)
         scope.launch {
             groupRideManager.incomingBeacons.collect { beacon ->
-                _activeBeacon.value = beacon
-                val asNotif = NotificationPacket(
-                    id = "beacon_${beacon.id}",
-                    packageName = "com.notimirror.app.group",
-                    appName = "${beacon.senderName} (${beacon.intercomBrand})",
-                    title = beacon.beaconType.label,
-                    text = beacon.message,
-                    timestamp = beacon.timestamp,
-                    isCall = beacon.beaconType == BeaconType.STOP || beacon.beaconType == BeaconType.HAZARD,
-                    accentColorHex = beacon.beaconType.colorHex
-                )
-                _recentNotifications.value = listOf(asNotif) + _recentNotifications.value.take(29)
+                publishGroupBeacon(beacon)
+            }
+        }
+        // Listen to incoming multi-hop BLE Mesh beacons (zero-SIM range extender)
+        scope.launch {
+            bleMeshExtender.incomingMeshBeacons.collect { beacon ->
+                publishGroupBeacon(beacon)
+            }
+        }
+        // Start BLE Mesh automatically when joining/hosting a group
+        scope.launch {
+            groupRideManager.status.collect { gStatus ->
+                if (_isMeshExtenderEnabled.value &&
+                    (gStatus == com.notimirror.app.group.GroupStatus.HOSTING ||
+                        gStatus == com.notimirror.app.group.GroupStatus.CONNECTED)
+                ) {
+                    bleMeshExtender.startMesh()
+                }
             }
         }
         // Auto-play incoming Push-to-Talk voice bursts into helmet intercom & duck Main Phone music
@@ -501,8 +513,38 @@ class BridgeManager private constructor(private val context: Context) {
         }
     }
 
+    private fun publishGroupBeacon(beacon: GroupBeaconPacket) {
+        _activeBeacon.value = beacon
+        val asNotif = NotificationPacket(
+            id = "beacon_${beacon.id}",
+            packageName = "com.notimirror.app.group",
+            appName = "${beacon.senderName} (${beacon.intercomBrand})",
+            title = beacon.beaconType.label,
+            text = beacon.message,
+            timestamp = beacon.timestamp,
+            isCall = beacon.beaconType == BeaconType.STOP ||
+                beacon.beaconType == BeaconType.HAZARD ||
+                beacon.beaconType == BeaconType.DROPPED,
+            accentColorHex = beacon.beaconType.colorHex
+        )
+        _recentNotifications.value = listOf(asNotif) + _recentNotifications.value.take(29)
+    }
+
     fun sendGroupBeacon(type: BeaconType) {
         groupRideManager.sendBeacon(type)
+        if (_isMeshExtenderEnabled.value) {
+            bleMeshExtender.broadcastBeacon(type, _riderName.value.ifBlank { "Rider" })
+        }
+    }
+
+    fun setMeshExtenderEnabled(enabled: Boolean) {
+        _isMeshExtenderEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_MESH_EXTENDER, enabled).apply()
+        if (enabled) {
+            bleMeshExtender.startMesh()
+        } else {
+            bleMeshExtender.stopMesh()
+        }
     }
 
     fun updateTelemetry(level: Int, isCharging: Boolean) {

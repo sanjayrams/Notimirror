@@ -311,6 +311,46 @@ fun GroupSetupDialog(
                 }
             }
 
+            // BLE Multi-Hop Range Extender Card
+            val isMeshEnabled by bridgeManager.isMeshExtenderEnabled.collectAsState()
+            val isMeshActive by bridgeManager.bleMeshExtender.isMeshActive.collectAsState()
+            val relayedCount by bridgeManager.bleMeshExtender.relayedCount.collectAsState()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CockpitColors.DarkElevated)
+                    .border(
+                        1.dp,
+                        if (isMeshActive) CockpitColors.SignalGreen else CockpitColors.BorderSubtle,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable { bridgeManager.setMeshExtenderEnabled(!isMeshEnabled) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isMeshEnabled) "RANGE EXTENDER MESH: ON" else "RANGE EXTENDER MESH: OFF",
+                        color = if (isMeshActive) CockpitColors.SignalGreen else CockpitColors.TextBright,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "Multi-hop BLE relay (6 hops • Relayed: $relayedCount)",
+                        color = CockpitColors.TextDim,
+                        fontSize = 10.sp
+                    )
+                }
+                InfoTipButton(
+                    title = "OFFLINE RANGE EXTENDER MESH",
+                    description = "Zero-SIM Multi-Hop Relay for long convoys:\n\nEvery phone running NotiMirror automatically acts as a Bluetooth Low Energy repeater—hopping FUEL, STOP, HAZARD, and ALL OK alerts up to 6 bikes down the road even with zero cell signal and outside Wi-Fi range!"
+                )
+            }
+
             // Active Group Status or Host/Join Controls
             if (groupStatus != GroupStatus.IDLE) {
                 Column(
