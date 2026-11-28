@@ -162,12 +162,13 @@ fun CockpitHUDView(
         }
     }
 
-    // Trigger TTS alert whenever a group beacon arrives
+    // Always speak 1-tap group beacons into helmet & duck music while speaking
     LaunchedEffect(activeBeacon) {
         activeBeacon?.let { beacon ->
-            if (isTtsEnabled) {
-                ttsManager.speakGroupBeacon(beacon.senderName, beacon.message)
-            }
+            bridgeManager.sendDuckMusic(true)
+            ttsManager.speakGroupBeacon(beacon.senderName, beacon.message)
+            delay(3000L)
+            bridgeManager.sendDuckMusic(false)
         }
     }
 
@@ -621,10 +622,16 @@ private fun GroupActionStrip(
                 }
             }
 
-            // Easy Tap-to-Talk / Vol-Down Universal Intercom PTT Button
+            // Easy Tap-to-Talk / Vol-Down + Hands-Free VOX Universal Intercom Controls
             val isTalking by bridgeManager.isPttActive.collectAsState()
+            val isVoxEnabled by bridgeManager.isVoxEnabled.collectAsState()
+            val isVoxSpeaking by bridgeManager.voicePTTManager.isVoxSpeaking.collectAsState()
             val pttColor by animateColorAsState(
-                targetValue = if (isTalking) CockpitColors.HazardRed else CockpitColors.NeonCyan,
+                targetValue = when {
+                    isTalking || isVoxSpeaking -> CockpitColors.HazardRed
+                    isVoxEnabled -> CockpitColors.SignalGreen
+                    else -> CockpitColors.NeonCyan
+                },
                 label = "PttColor"
             )
             Row(
@@ -636,7 +643,7 @@ private fun GroupActionStrip(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isTalking) CockpitColors.HazardRed else CockpitColors.DarkElevated)
+                        .background(if (isTalking || isVoxSpeaking) CockpitColors.HazardRed else CockpitColors.DarkElevated)
                         .border(1.5.dp, pttColor, RoundedCornerShape(12.dp))
                         .clickable { bridgeManager.togglePttRecording() }
                         .padding(vertical = 12.dp),
@@ -644,17 +651,26 @@ private fun GroupActionStrip(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
                             contentDescription = "Tap to Talk",
-                            tint = if (isTalking) CockpitColors.PureBlack else CockpitColors.NeonCyan,
+                            tint = when {
+                                isTalking || isVoxSpeaking -> CockpitColors.PureBlack
+                                isVoxEnabled -> CockpitColors.SignalGreen
+                                else -> CockpitColors.NeonCyan
+                            },
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = if (isTalking) "RECORDING... TAP OR VOL- TO SEND" else "TAP TO TALK (OR VOL- BUTTON)",
-                            color = if (isTalking) CockpitColors.PureBlack else CockpitColors.TextBright,
+                            text = when {
+                                isTalking -> "RECORDING... TAP TO SEND"
+                                isVoxSpeaking -> "VOX SPEAKING..."
+                                isVoxEnabled -> "VOX ARMED (JUST SPEAK)"
+                                else -> "TAP TO TALK (OR VOL-)"
+                            },
+                            color = if (isTalking || isVoxSpeaking) CockpitColors.PureBlack else CockpitColors.TextBright,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace
@@ -662,9 +678,32 @@ private fun GroupActionStrip(
                     }
                 }
 
+                // 1-Tap VOX Hands-Free Toggle Pill
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isVoxEnabled) CockpitColors.SignalGreen else CockpitColors.DarkElevated)
+                        .border(
+                            1.5.dp,
+                            if (isVoxEnabled) CockpitColors.SignalGreen else CockpitColors.BorderSubtle,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { bridgeManager.setVoxEnabled(!isVoxEnabled) }
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isVoxEnabled) "VOX ON" else "VOX",
+                        color = if (isVoxEnabled) CockpitColors.PureBlack else CockpitColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
                 InfoTipButton(
-                    title = "EASY PUSH-TO-TALK",
-                    description = "Two easy ways to talk while riding:\n\n1. Tap once to start recording, tap again to send (auto-sends after 10s).\n2. Press the Volume Down button on your phone (or a Bluetooth handlebar button) to start/stop without looking at the screen.\n\nMusic automatically lowers while anyone speaks!"
+                    title = "HANDS-FREE VOX & PUSH-TO-TALK",
+                    description = "• VOX ON (Zero-Touch): Automatically listens on your helmet/earbud mic, sends your voice when you speak, and stops after 1.2s of silence.\n\n• TAP TO TALK / VOL-: Tap once (or press Volume Down) to record, tap again to send.\n\n• 1-Tap Beacons (FUEL / STOP / HAZARD / OK) also speak aloud into every rider's helmet!"
                 )
             }
         }

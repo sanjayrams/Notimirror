@@ -89,6 +89,18 @@ class IntercomAudioManager(context: Context) {
         }
     }
 
+    fun startScoMic() {
+        if (_headsetStatus.value.supportsSco) {
+            enableBluetoothSco()
+        }
+    }
+
+    fun stopScoMic() {
+        if (isScoActive) {
+            disableBluetoothSco()
+        }
+    }
+
     fun releaseRoute() {
         if (isScoActive) {
             disableBluetoothSco()

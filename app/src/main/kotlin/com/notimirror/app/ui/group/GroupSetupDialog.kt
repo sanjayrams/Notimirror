@@ -220,6 +220,97 @@ fun GroupSetupDialog(
                 )
             }
 
+            // Hands-Free VOX & Bluetooth Helmet Mic Settings
+            val isVoxEnabled by bridgeManager.isVoxEnabled.collectAsState()
+            val voxThreshold by bridgeManager.voxThresholdRms.collectAsState()
+            val useBtMic by bridgeManager.useBluetoothMic.collectAsState()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "HANDS-FREE VOX & HELMET MIC",
+                    color = CockpitColors.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                InfoTipButton(
+                    title = "HANDS-FREE VOX & WIND FILTER",
+                    description = "• VOX Hands-Free lets you talk without touching the phone at all—just speak and it auto-sends after 1.2s of silence.\n\n• Highway Wind Filter (LOW sensitivity) ignores wind roar and only triggers when you speak clearly.\n\n• BT Helmet Mic (SCO) records from inside your helmet/earbuds instead of the windy handlebar phone."
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isVoxEnabled) CockpitColors.SignalGreen else CockpitColors.DarkElevated)
+                        .clickable { bridgeManager.setVoxEnabled(!isVoxEnabled) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isVoxEnabled) "VOX: ON" else "VOX: OFF",
+                        color = if (isVoxEnabled) CockpitColors.PureBlack else CockpitColors.TextBright,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (useBtMic) CockpitColors.NeonCyan else CockpitColors.DarkElevated)
+                        .clickable { bridgeManager.setUseBluetoothMic(!useBtMic) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (useBtMic) "BT MIC: ON" else "PHONE MIC",
+                        color = if (useBtMic) CockpitColors.PureBlack else CockpitColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "HIGH (Quiet)" to 1000,
+                    "MED (City)" to 1800,
+                    "LOW (Highway)" to 2800
+                ).forEach { (label, rms) ->
+                    val selected = voxThreshold == rms
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) CockpitColors.NeonYellow else CockpitColors.DarkElevated)
+                            .clickable { bridgeManager.setVoxThreshold(rms) }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) CockpitColors.PureBlack else CockpitColors.TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             // Active Group Status or Host/Join Controls
             if (groupStatus != GroupStatus.IDLE) {
                 Column(
@@ -257,7 +348,10 @@ fun GroupSetupDialog(
                         )
                     }
                     Button(
-                        onClick = { bridgeManager.groupRideManager.stopGroup() },
+                        onClick = {
+                            bridgeManager.setVoxEnabled(false)
+                            bridgeManager.groupRideManager.stopGroup()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.HazardRed, contentColor = CockpitColors.PureBlack),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()

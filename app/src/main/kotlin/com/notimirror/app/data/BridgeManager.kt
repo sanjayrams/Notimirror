@@ -52,6 +52,8 @@ class BridgeManager private constructor(private val context: Context) {
         private const val KEY_RIDER_NAME_SET = "key_rider_name_set"
         private const val KEY_INTERCOM_BRAND = "key_intercom_brand"
         private const val KEY_AUTO_DETECT_RIDE = "key_auto_detect_ride"
+        private const val KEY_VOX_THRESHOLD = "key_vox_threshold"
+        private const val KEY_USE_BT_MIC = "key_use_bt_mic"
 
         @Volatile
         private var instance: BridgeManager? = null
@@ -120,6 +122,15 @@ class BridgeManager private constructor(private val context: Context) {
 
     private val _autoDetectRide = MutableStateFlow(prefs.getBoolean(KEY_AUTO_DETECT_RIDE, true))
     val autoDetectRide: StateFlow<Boolean> = _autoDetectRide.asStateFlow()
+
+    private val _isVoxEnabled = MutableStateFlow(false)
+    val isVoxEnabled: StateFlow<Boolean> = _isVoxEnabled.asStateFlow()
+
+    private val _voxThresholdRms = MutableStateFlow(prefs.getInt(KEY_VOX_THRESHOLD, 1800))
+    val voxThresholdRms: StateFlow<Int> = _voxThresholdRms.asStateFlow()
+
+    private val _useBluetoothMic = MutableStateFlow(prefs.getBoolean(KEY_USE_BT_MIC, true))
+    val useBluetoothMic: StateFlow<Boolean> = _useBluetoothMic.asStateFlow()
 
     private var rideTimerJob: Job? = null
     private var previousBtStatus = com.notimirror.app.model.ConnectionStatus.DISCONNECTED
@@ -425,6 +436,41 @@ class BridgeManager private constructor(private val context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_DETECT_RIDE, enabled).apply()
     }
 
+    fun setVoxEnabled(enabled: Boolean) {
+        _isVoxEnabled.value = enabled
+        if (enabled) {
+            val status = groupRideManager.status.value
+            if (status == com.notimirror.app.group.GroupStatus.HOSTING ||
+                status == com.notimirror.app.group.GroupStatus.CONNECTED
+            ) {
+                voicePTTManager.startVoxListening(
+                    useBluetoothMic = _useBluetoothMic.value,
+                    thresholdRms = _voxThresholdRms.value
+                ) { encoded ->
+                    groupRideManager.sendVoice(encoded)
+                }
+            }
+        } else {
+            voicePTTManager.stopVoxListening()
+        }
+    }
+
+    fun setVoxThreshold(rms: Int) {
+        _voxThresholdRms.value = rms
+        prefs.edit().putInt(KEY_VOX_THRESHOLD, rms).apply()
+        if (_isVoxEnabled.value) {
+            setVoxEnabled(true)
+        }
+    }
+
+    fun setUseBluetoothMic(enabled: Boolean) {
+        _useBluetoothMic.value = enabled
+        prefs.edit().putBoolean(KEY_USE_BT_MIC, enabled).apply()
+        if (_isVoxEnabled.value) {
+            setVoxEnabled(true)
+        }
+    }
+
     fun togglePttRecording() {
         val status = groupRideManager.status.value
         if (status != com.notimirror.app.group.GroupStatus.HOSTING &&
@@ -438,13 +484,19 @@ class BridgeManager private constructor(private val context: Context) {
             if (encoded != null) {
                 groupRideManager.sendVoice(encoded)
             }
+            if (_isVoxEnabled.value) {
+                setVoxEnabled(true)
+            }
         } else {
             _isPttActive.value = true
             sendDuckMusic(true)
-            voicePTTManager.startRecording { autoAudio ->
+            voicePTTManager.startRecording(useBluetoothMic = _useBluetoothMic.value) { autoAudio ->
                 _isPttActive.value = false
                 sendDuckMusic(false)
                 groupRideManager.sendVoice(autoAudio)
+                if (_isVoxEnabled.value) {
+                    setVoxEnabled(true)
+                }
             }
         }
     }
