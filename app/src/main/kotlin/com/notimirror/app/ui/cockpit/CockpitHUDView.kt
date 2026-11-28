@@ -140,6 +140,7 @@ fun CockpitHUDView(
 
     var showGroupDialog by remember { mutableStateOf(false) }
     var showAndroidAutoDialog by remember { mutableStateOf(false) }
+    var isAutoDashboardMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(audioRouteMode) {
         ttsManager.routeMode = audioRouteMode
@@ -242,10 +243,23 @@ fun CockpitHUDView(
                 onToggleTts = { bridgeManager.setTtsEnabled(!isTtsEnabled) },
                 onOpenGroup = { showGroupDialog = true },
                 onOpenSettings = onOpenSettings,
-                onLaunchAndroidAuto = { showAndroidAutoDialog = true }
+                onLaunchAndroidAuto = { isAutoDashboardMode = !isAutoDashboardMode },
+                isAutoDashboardMode = isAutoDashboardMode
             )
 
-            if (isLandscape) {
+            if (isAutoDashboardMode) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    AutoDashboardView(
+                        bridgeManager = bridgeManager,
+                        timeStr = timeFormat.format(Date(currentTime)),
+                        onOpenGoogleMaps = {
+                            launchPackageOrPlayStore(context, "com.google.android.apps.maps", "Google Maps")
+                        },
+                        onOpenGroup = { showGroupDialog = true },
+                        onExitAutoMode = { isAutoDashboardMode = false }
+                    )
+                }
+            } else if (isLandscape) {
                 // ================= LANDSCAPE TWO-COLUMN COCKPIT =================
                 Row(
                     modifier = Modifier
@@ -653,7 +667,8 @@ private fun TopCockpitBar(
     onToggleTts: () -> Unit,
     onOpenGroup: () -> Unit,
     onOpenSettings: () -> Unit,
-    onLaunchAndroidAuto: () -> Unit
+    onLaunchAndroidAuto: () -> Unit,
+    isAutoDashboardMode: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -760,13 +775,13 @@ private fun TopCockpitBar(
                 }
             }
 
-            // Quick Wireless AA Switcher
+            // Built-in Free Auto Dashboard Toggle
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(CockpitColors.DarkElevated)
+                    .background(if (isAutoDashboardMode) CockpitColors.NeonCyan else CockpitColors.DarkElevated)
                     .clickable { onLaunchAndroidAuto() }
-                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -774,13 +789,13 @@ private fun TopCockpitBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.DirectionsCar,
-                        contentDescription = "Android Auto",
-                        tint = CockpitColors.NeonCyan,
+                        contentDescription = "Auto Dashboard",
+                        tint = if (isAutoDashboardMode) CockpitColors.PureBlack else CockpitColors.NeonCyan,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "NAV",
-                        color = CockpitColors.NeonCyan,
+                        text = if (isAutoDashboardMode) "HUD" else "AUTO",
+                        color = if (isAutoDashboardMode) CockpitColors.PureBlack else CockpitColors.NeonCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black
                     )

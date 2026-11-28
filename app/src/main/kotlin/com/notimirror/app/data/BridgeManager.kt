@@ -17,6 +17,7 @@ import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.model.GroupBeaconPacket
 import com.notimirror.app.model.MediaAction
 import com.notimirror.app.model.MediaPlaybackPacket
+import com.notimirror.app.model.NavTurnPacket
 import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.model.TelemetryPacket
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +95,9 @@ class BridgeManager private constructor(private val context: Context) {
 
     private val _mediaPlayback = MutableStateFlow<MediaPlaybackPacket?>(null)
     val mediaPlayback: StateFlow<MediaPlaybackPacket?> = _mediaPlayback.asStateFlow()
+
+    private val _navTurn = MutableStateFlow<NavTurnPacket?>(null)
+    val navTurn: StateFlow<NavTurnPacket?> = _navTurn.asStateFlow()
 
     private val _isPttActive = MutableStateFlow(false)
     val isPttActive: StateFlow<Boolean> = _isPttActive.asStateFlow()
@@ -193,6 +197,9 @@ class BridgeManager private constructor(private val context: Context) {
             }
             is AppPacket.DuckMusicEvent -> {
                 intercomAudioManager.setExternalDucking(packet.isDucking)
+            }
+            is AppPacket.NavTurnEvent -> {
+                _navTurn.value = if (packet.nav.isActive) packet.nav else null
             }
         }
     }
@@ -312,6 +319,22 @@ class BridgeManager private constructor(private val context: Context) {
     fun sendDuckMusic(isDucking: Boolean) {
         scope.launch {
             bluetoothController.sendPacket(AppPacket.DuckMusicEvent(isDucking))
+        }
+    }
+
+    fun sendNavTurn(nav: NavTurnPacket) {
+        _navTurn.value = if (nav.isActive) nav else null
+        scope.launch {
+            bluetoothController.sendPacket(AppPacket.NavTurnEvent(nav))
+        }
+    }
+
+    fun clearNavTurn() {
+        _navTurn.value = null
+        scope.launch {
+            bluetoothController.sendPacket(
+                AppPacket.NavTurnEvent(NavTurnPacket(distance = "", instruction = "", isActive = false))
+            )
         }
     }
 

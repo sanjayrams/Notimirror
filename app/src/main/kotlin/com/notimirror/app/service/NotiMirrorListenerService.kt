@@ -16,6 +16,8 @@ import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.model.MediaAction
 import com.notimirror.app.model.MediaPlaybackPacket
+import com.notimirror.app.model.NavDirection
+import com.notimirror.app.model.NavTurnPacket
 import com.notimirror.app.model.NotificationPacket
 
 class NotiMirrorListenerService : NotificationListenerService() {
@@ -176,7 +178,32 @@ class NotiMirrorListenerService : NotificationListenerService() {
 
         val isOngoing = (sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT != 0)) && !isCall
 
-        // Ignore generic ongoing background notifications (e.g. download in progress)
+        // Mirror live Google Maps turn-by-turn navigation instead of dropping it
+        if (isOngoing && packageName == "com.google.android.apps.maps") {
+            val combined = "$title $text".lowercase()
+            val direction = when {
+                "u-turn" in combined || "uturn" in combined -> NavDirection.UTURN
+                "roundabout" in combined -> NavDirection.ROUNDABOUT
+                "slight left" in combined || "keep left" in combined -> NavDirection.SLIGHT_LEFT
+                "left" in combined -> NavDirection.LEFT
+                "slight right" in combined || "keep right" in combined -> NavDirection.SLIGHT_RIGHT
+                "right" in combined -> NavDirection.RIGHT
+                "destination" in combined || "arrive" in combined -> NavDirection.DESTINATION
+                else -> NavDirection.STRAIGHT
+            }
+            bridgeManager.sendNavTurn(
+                NavTurnPacket(
+                    distance = title.ifBlank { "NAV" },
+                    instruction = text.ifBlank { title },
+                    eta = subText.orEmpty(),
+                    direction = direction,
+                    isActive = true
+                )
+            )
+            return
+        }
+
+        // Ignore other generic ongoing background notifications (e.g. download in progress)
         if (isOngoing) return
 
         val accentColor = getAccentColorForApp(packageName, isCall)
@@ -200,6 +227,9 @@ class NotiMirrorListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
         if (sbn == null) return
+        if (sbn.packageName == "com.google.android.apps.maps") {
+            bridgeManager.clearNavTurn()
+        }
         val id = "${sbn.key}_${sbn.postTime}"
         bridgeManager.dismissNotification(id)
     }

@@ -38,5 +38,9 @@ sealed class AppPacket {
     @Serializable
     @SerialName("duck")
     data class DuckMusicEvent(val isDucking: Boolean) : AppPacket()
+
+    @Serializable
+    @SerialName("nav")
+    data class NavTurnEvent(val nav: NavTurnPacket) : AppPacket()
 }
 
