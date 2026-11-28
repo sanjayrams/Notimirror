@@ -3,6 +3,7 @@ package com.notimirror.app
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -149,5 +150,21 @@ class MainActivity : ComponentActivity() {
             }
             DeviceRole.UNSET -> Unit
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (bridgeManager.deviceRole.value == DeviceRole.RECEIVER &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_HEADSETHOOK) &&
+            event?.repeatCount == 0
+        ) {
+            val gStatus = bridgeManager.groupRideManager.status.value
+            if (gStatus == com.notimirror.app.group.GroupStatus.HOSTING ||
+                gStatus == com.notimirror.app.group.GroupStatus.CONNECTED
+            ) {
+                bridgeManager.togglePttRecording()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 }

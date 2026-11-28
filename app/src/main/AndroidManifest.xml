@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <queries>
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.waze" />
         <package android:name="gb.xxy.hr" />
         <package android:name="gb.xxy.hrtrial" />
         <package android:name="com.google.android.projection.gearhead" />

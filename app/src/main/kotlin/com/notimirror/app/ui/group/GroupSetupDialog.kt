@@ -49,6 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.group.GroupStatus
 import com.notimirror.app.model.AudioRouteMode
+import com.notimirror.app.ui.components.InfoTipButton
 import com.notimirror.app.ui.theme.CockpitColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -125,13 +126,23 @@ fun GroupSetupDialog(
             )
 
             // Intercom Brand Picker
-            Text(
-                text = "INTERCOM BRAND",
-                color = CockpitColors.TextDim,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "INTERCOM BRAND",
+                    color = CockpitColors.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                InfoTipButton(
+                    title = "INTERCOM BRAND",
+                    description = "Select your helmet intercom so NotiMirror picks the best audio channel automatically:\n\n• Sena & Cardo: Uses A2DP Media (mixes cleanly with music & mesh).\n• Edyell C6: Uses HFP/SCO Call channel so voice alerts always break through."
+                )
+            }
             val brands = listOf("Cardo", "Sena", "Edyell C6", "Earbuds / Other")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -143,7 +154,13 @@ fun GroupSetupDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selected) CockpitColors.NeonCyan else CockpitColors.DarkElevated)
-                            .clickable { intercomBrand = brand }
+                            .clickable {
+                                intercomBrand = brand
+                                when (brand) {
+                                    "Cardo", "Sena" -> bridgeManager.setAudioRouteMode(AudioRouteMode.AUTO_A2DP)
+                                    "Edyell C6" -> bridgeManager.setAudioRouteMode(AudioRouteMode.FORCE_HFP_SCO)
+                                }
+                            }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
@@ -158,16 +175,26 @@ fun GroupSetupDialog(
 
             // Audio Route Mode (A2DP vs HFP/SCO)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.HeadsetMic, contentDescription = null, tint = CockpitColors.NeonYellow, modifier = Modifier.size(16.dp))
-                Text(
-                    text = "HEADSET AUDIO ROUTE",
-                    color = CockpitColors.TextDim,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Default.HeadsetMic, contentDescription = null, tint = CockpitColors.NeonYellow, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "HEADSET AUDIO ROUTE",
+                        color = CockpitColors.TextDim,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                InfoTipButton(
+                    title = "WHICH AUDIO ROUTE TO PICK?",
+                    description = "• A2DP Media (Best for Sena & Cardo): Plays crystal-clear voice alerts and lowers your music volume smoothly while someone speaks.\n\n• HFP / SCO Call (Best for Edyell C6): Forces voice through the phone-call Bluetooth channel so single-channel headsets don't mute incoming alerts."
                 )
             }
             Row(
@@ -175,15 +202,17 @@ fun GroupSetupDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val isA2dp = audioRouteMode == AudioRouteMode.AUTO_A2DP
+                val recommendA2dp = intercomBrand == "Cardo" || intercomBrand == "Sena"
+                val recommendSco = intercomBrand == "Edyell C6"
                 RouteModeChip(
-                    title = "A2DP Media",
-                    subtitle = "Cardo / Sena Multitask",
+                    title = if (recommendA2dp) "A2DP Media ★" else "A2DP Media",
+                    subtitle = "Sena / Cardo (Recommended)",
                     selected = isA2dp,
                     modifier = Modifier.weight(1f),
                     onClick = { bridgeManager.setAudioRouteMode(AudioRouteMode.AUTO_A2DP) }
                 )
                 RouteModeChip(
-                    title = "HFP / SCO Call",
+                    title = if (recommendSco) "HFP / SCO Call ★" else "HFP / SCO Call",
                     subtitle = "Edyell C6 / Single-Ch",
                     selected = !isA2dp,
                     modifier = Modifier.weight(1f),

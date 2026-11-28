@@ -67,6 +67,7 @@ import com.notimirror.app.model.ConnectionStatus
 import com.notimirror.app.model.NotificationPacket
 import com.notimirror.app.service.BluetoothBridgeService
 import com.notimirror.app.service.NotiMirrorListenerService
+import com.notimirror.app.ui.components.InfoTipButton
 import com.notimirror.app.ui.theme.CockpitColors
 import kotlinx.coroutines.delay
 
@@ -288,14 +289,24 @@ fun SenderView(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "APPS TO MIRROR ON BIKE",
-                color = CockpitColors.TextBright,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "APPS TO MIRROR ON BIKE",
+                    color = CockpitColors.TextBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+                InfoTipButton(
+                    title = "APP FILTERING",
+                    description = "Only notifications from the selected apps (plus all incoming phone calls and live music playback) will appear on your bike display, keeping spam off your handlebars."
+                )
+            }
             Text(
                 text = "Only important alerts from these apps will be beamed to your handlebars:",
                 color = CockpitColors.TextDim,
@@ -351,17 +362,27 @@ fun SenderView(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = CockpitColors.NeonCyan, modifier = Modifier.size(18.dp))
-                Text(
-                    text = "ANDROID AUTO & HELMET MUSIC",
-                    color = CockpitColors.TextBright,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = CockpitColors.NeonCyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "HELMET MUSIC & GROUP LINK",
+                        color = CockpitColors.TextBright,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp
+                    )
+                }
+                InfoTipButton(
+                    title = "HELMET MUSIC & DUCKING",
+                    description = "Keep your Bluetooth Helmet paired to this Main Phone for Spotify/music & calls. Your bike display mirrors the song title and lets you skip/pause tracks.\n\nWhen anyone speaks on Group Intercom, your music volume automatically reduces and restores afterward."
                 )
             }
 

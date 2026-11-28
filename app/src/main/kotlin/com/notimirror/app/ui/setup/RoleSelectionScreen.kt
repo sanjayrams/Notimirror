@@ -67,6 +67,7 @@ import com.notimirror.app.BuildConfig
 import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.service.BluetoothBridgeService
+import com.notimirror.app.ui.components.InfoTipButton
 import com.notimirror.app.ui.theme.CockpitColors
 import com.notimirror.app.update.UpdateState
 
@@ -127,14 +128,24 @@ fun RoleSelectionScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "SELECT PHONE ROLE",
-            color = CockpitColors.TextBright,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "SELECT PHONE ROLE",
+                color = CockpitColors.TextBright,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+            InfoTipButton(
+                title = "HOW THE TWO PHONES WORK",
+                description = "• Main Pocket Phone: Stays safely in your jacket, reads calls, WhatsApp & Spotify, and sends them over offline Bluetooth.\n\n• Bike Cockpit Display: Mounts on your handlebars, shows large glanceable alerts, music controls, and group intercom beacons."
+            )
+        }
         Text(
             text = "Select what this phone will be doing during your ride:",
             color = CockpitColors.TextDim,

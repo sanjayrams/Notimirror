@@ -95,6 +95,9 @@ class BridgeManager private constructor(private val context: Context) {
     private val _mediaPlayback = MutableStateFlow<MediaPlaybackPacket?>(null)
     val mediaPlayback: StateFlow<MediaPlaybackPacket?> = _mediaPlayback.asStateFlow()
 
+    private val _isPttActive = MutableStateFlow(false)
+    val isPttActive: StateFlow<Boolean> = _isPttActive.asStateFlow()
+
     var onMediaCommandListener: ((MediaAction) -> Unit)? = null
 
     private val _intercomBrand = MutableStateFlow(prefs.getString(KEY_INTERCOM_BRAND, "Cardo / Sena / Edyell") ?: "Cardo / Sena / Edyell")
@@ -145,10 +148,15 @@ class BridgeManager private constructor(private val context: Context) {
                 _recentNotifications.value = listOf(asNotif) + _recentNotifications.value.take(29)
             }
         }
-        // Auto-play incoming Push-to-Talk voice bursts into helmet intercom
+        // Auto-play incoming Push-to-Talk voice bursts into helmet intercom & duck Main Phone music
         scope.launch {
             groupRideManager.incomingVoice.collect { voice ->
-                voicePTTManager.playVoiceBurst(voice.audioBase64, voice.sampleRate, _audioRouteMode.value)
+                voicePTTManager.playVoiceBurst(
+                    audioBase64 = voice.audioBase64,
+                    sampleRate = voice.sampleRate,
+                    routeMode = _audioRouteMode.value,
+                    onDuckChanged = { ducking -> sendDuckMusic(ducking) }
+                )
             }
         }
     }
@@ -182,6 +190,9 @@ class BridgeManager private constructor(private val context: Context) {
             }
             is AppPacket.MediaCommandEvent -> {
                 onMediaCommandListener?.invoke(packet.action)
+            }
+            is AppPacket.DuckMusicEvent -> {
+                intercomAudioManager.setExternalDucking(packet.isDucking)
             }
         }
     }
@@ -295,6 +306,36 @@ class BridgeManager private constructor(private val context: Context) {
     fun sendMediaCommand(action: MediaAction) {
         scope.launch {
             bluetoothController.sendPacket(AppPacket.MediaCommandEvent(action))
+        }
+    }
+
+    fun sendDuckMusic(isDucking: Boolean) {
+        scope.launch {
+            bluetoothController.sendPacket(AppPacket.DuckMusicEvent(isDucking))
+        }
+    }
+
+    fun togglePttRecording() {
+        val status = groupRideManager.status.value
+        if (status != com.notimirror.app.group.GroupStatus.HOSTING &&
+            status != com.notimirror.app.group.GroupStatus.CONNECTED
+        ) return
+
+        if (_isPttActive.value) {
+            _isPttActive.value = false
+            val encoded = voicePTTManager.stopRecording()
+            sendDuckMusic(false)
+            if (encoded != null) {
+                groupRideManager.sendVoice(encoded)
+            }
+        } else {
+            _isPttActive.value = true
+            sendDuckMusic(true)
+            voicePTTManager.startRecording { autoAudio ->
+                _isPttActive.value = false
+                sendDuckMusic(false)
+                groupRideManager.sendVoice(autoAudio)
+            }
         }
     }
 

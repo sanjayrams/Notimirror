@@ -93,6 +93,7 @@ import com.notimirror.app.model.ConnectionStatus
 import com.notimirror.app.model.MediaAction
 import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
+import com.notimirror.app.ui.components.InfoTipButton
 import com.notimirror.app.ui.group.GroupSetupDialog
 import com.notimirror.app.ui.theme.CockpitColors
 import kotlinx.coroutines.delay
@@ -200,7 +201,15 @@ fun CockpitHUDView(
     }
 
     if (showAndroidAutoDialog) {
-        AndroidAutoSwitchDialog(
+        RideNavDialog(
+            onLaunchMaps = {
+                showAndroidAutoDialog = false
+                launchPackageOrPlayStore(context, "com.google.android.apps.maps", "Google Maps")
+            },
+            onLaunchWaze = {
+                showAndroidAutoDialog = false
+                launchPackageOrPlayStore(context, "com.waze", "Waze")
+            },
             onLaunchHUR = {
                 showAndroidAutoDialog = false
                 launchAndroidAutoOrHUR(context)
@@ -581,55 +590,51 @@ private fun GroupActionStrip(
                 }
             }
 
-            // Hold-to-Talk Universal Intercom PTT Button
+            // Easy Tap-to-Talk / Vol-Down Universal Intercom PTT Button
+            val isTalking by bridgeManager.isPttActive.collectAsState()
             val pttColor by animateColorAsState(
                 targetValue = if (isTalking) CockpitColors.HazardRed else CockpitColors.NeonCyan,
                 label = "PttColor"
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isTalking) CockpitColors.HazardRed else CockpitColors.DarkElevated)
-                    .border(1.5.dp, pttColor, RoundedCornerShape(12.dp))
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                isTalking = true
-                                bridgeManager.voicePTTManager.startRecording { autoAudio ->
-                                    isTalking = false
-                                    bridgeManager.groupRideManager.sendVoice(autoAudio)
-                                }
-                                tryAwaitRelease()
-                                isTalking = false
-                                val encoded = bridgeManager.voicePTTManager.stopRecording()
-                                if (encoded != null) {
-                                    bridgeManager.groupRideManager.sendVoice(encoded)
-                                }
-                            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isTalking) CockpitColors.HazardRed else CockpitColors.DarkElevated)
+                        .border(1.5.dp, pttColor, RoundedCornerShape(12.dp))
+                        .clickable { bridgeManager.togglePttRecording() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Tap to Talk",
+                            tint = if (isTalking) CockpitColors.PureBlack else CockpitColors.NeonCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isTalking) "RECORDING... TAP OR VOL- TO SEND" else "TAP TO TALK (OR VOL- BUTTON)",
+                            color = if (isTalking) CockpitColors.PureBlack else CockpitColors.TextBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
                         )
                     }
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Hold to Talk",
-                        tint = if (isTalking) CockpitColors.PureBlack else CockpitColors.NeonCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (isTalking) "TRANSMITTING TO GROUP..." else "HOLD TO TALK (ALL INTERCOMS)",
-                        color = if (isTalking) CockpitColors.PureBlack else CockpitColors.TextBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
+
+                InfoTipButton(
+                    title = "EASY PUSH-TO-TALK",
+                    description = "Two easy ways to talk while riding:\n\n1. Tap once to start recording, tap again to send (auto-sends after 10s).\n2. Press the Volume Down button on your phone (or a Bluetooth handlebar button) to start/stop without looking at the screen.\n\nMusic automatically lowers while anyone speaks!"
+                )
             }
         }
     }
@@ -774,7 +779,7 @@ private fun TopCockpitBar(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "AA",
+                        text = "NAV",
                         color = CockpitColors.NeonCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black
@@ -1174,7 +1179,9 @@ private fun RecentNotificationItem(
 }
 
 @Composable
-private fun AndroidAutoSwitchDialog(
+private fun RideNavDialog(
+    onLaunchMaps: () -> Unit,
+    onLaunchWaze: () -> Unit,
     onLaunchHUR: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1199,7 +1206,7 @@ private fun AndroidAutoSwitchDialog(
                 ) {
                     Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = CockpitColors.NeonCyan)
                     Text(
-                        text = "ANDROID AUTO MODE",
+                        text = "FREE RIDE NAVIGATION",
                         color = CockpitColors.TextBright,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Black,
@@ -1212,36 +1219,13 @@ private fun AndroidAutoSwitchDialog(
             }
 
             Text(
-                text = "Switches this mounted screen to Wireless Android Auto (Headunit Reloaded) for full Google Maps / Waze navigation.",
+                text = "Use free Google Maps or Waze right on this mounted phone (download offline maps in Google Maps if riding without a SIM!).",
                 color = CockpitColors.TextMuted,
                 fontSize = 13.sp
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CockpitColors.DarkElevated)
-                    .border(1.dp, CockpitColors.SignalGreen, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "HELMET MUSIC ON MAIN PHONE",
-                    color = CockpitColors.SignalGreen,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = "Keep your Bluetooth Helmet paired to your Main Phone. In Headunit Reloaded Settings → Audio, uncheck \"Enable Audio Sink\" so music & calls stay in your helmet with zero lag.",
-                    color = CockpitColors.TextBright,
-                    fontSize = 12.sp
-                )
-            }
-
             androidx.compose.material3.Button(
-                onClick = onLaunchHUR,
+                onClick = onLaunchMaps,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
@@ -1249,9 +1233,50 @@ private fun AndroidAutoSwitchDialog(
                     contentColor = CockpitColors.PureBlack
                 )
             ) {
-                Text("LAUNCH ANDROID AUTO (HUR)", fontWeight = FontWeight.Black)
+                Text("LAUNCH GOOGLE MAPS (FREE)", fontWeight = FontWeight.Black)
+            }
+
+            androidx.compose.material3.Button(
+                onClick = onLaunchWaze,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = CockpitColors.DarkElevated,
+                    contentColor = CockpitColors.TextBright
+                )
+            ) {
+                Text("LAUNCH WAZE (FREE)", fontWeight = FontWeight.Bold)
+            }
+
+            androidx.compose.material3.Button(
+                onClick = onLaunchHUR,
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = CockpitColors.PureBlack,
+                    contentColor = CockpitColors.TextMuted
+                )
+            ) {
+                Text("Android Auto / HUR (Optional)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+private fun launchPackageOrPlayStore(context: Context, packageName: String, label: String) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+    if (launchIntent != null) {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
+        return
+    }
+    try {
+        val market = Intent(
+            Intent.ACTION_VIEW,
+            android.net.Uri.parse("market://details?id=$packageName")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        context.startActivity(market)
+    } catch (_: Exception) {
     }
 }
 

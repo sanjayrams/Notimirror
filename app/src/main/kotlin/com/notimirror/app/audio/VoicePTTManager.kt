@@ -116,12 +116,18 @@ class VoicePTTManager(
         }
     }
 
-    fun playVoiceBurst(audioBase64: String, sampleRate: Int, routeMode: AudioRouteMode) {
+    fun playVoiceBurst(
+        audioBase64: String,
+        sampleRate: Int,
+        routeMode: AudioRouteMode,
+        onDuckChanged: ((Boolean) -> Unit)? = null
+    ) {
         scope.launch {
             try {
                 val pcmBytes = Base64.decode(audioBase64, Base64.NO_WRAP)
                 if (pcmBytes.isEmpty()) return@launch
 
+                onDuckChanged?.invoke(true)
                 intercomAudioManager.acquireRoute(routeMode)
 
                 val attrs = AudioAttributes.Builder()
@@ -160,6 +166,7 @@ class VoicePTTManager(
                 Log.e(TAG, "Error playing voice burst", e)
             } finally {
                 intercomAudioManager.releaseRoute()
+                onDuckChanged?.invoke(false)
             }
         }
     }

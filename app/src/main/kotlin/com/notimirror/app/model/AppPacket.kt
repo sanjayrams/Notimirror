@@ -34,5 +34,9 @@ sealed class AppPacket {
     @Serializable
     @SerialName("media_cmd")
     data class MediaCommandEvent(val action: MediaAction) : AppPacket()
+
+    @Serializable
+    @SerialName("duck")
+    data class DuckMusicEvent(val isDucking: Boolean) : AppPacket()
 }
 

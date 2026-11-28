@@ -30,6 +30,7 @@ class IntercomAudioManager(context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var currentFocusRequest: AudioFocusRequest? = null
     private var isScoActive = false
+    private var savedMusicVolume: Int? = null
 
     private val _headsetStatus = MutableStateFlow(HeadsetStatus())
     val headsetStatus: StateFlow<HeadsetStatus> = _headsetStatus.asStateFlow()
@@ -81,6 +82,7 @@ class IntercomAudioManager(context: Context) {
 
         currentFocusRequest = focusReq
         audioManager.requestAudioFocus(focusReq)
+        duckMusicStream(true)
 
         if (useSco) {
             enableBluetoothSco()
@@ -91,9 +93,56 @@ class IntercomAudioManager(context: Context) {
         if (isScoActive) {
             disableBluetoothSco()
         }
+        duckMusicStream(false)
         currentFocusRequest?.let {
             audioManager.abandonAudioFocusRequest(it)
             currentFocusRequest = null
+        }
+    }
+
+    fun setExternalDucking(duck: Boolean) {
+        if (duck) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener { }
+                .build()
+            currentFocusRequest = focusReq
+            audioManager.requestAudioFocus(focusReq)
+            duckMusicStream(true)
+        } else {
+            duckMusicStream(false)
+            currentFocusRequest?.let {
+                audioManager.abandonAudioFocusRequest(it)
+                currentFocusRequest = null
+            }
+        }
+    }
+
+    @Synchronized
+    private fun duckMusicStream(duck: Boolean) {
+        try {
+            if (duck) {
+                if (savedMusicVolume == null) {
+                    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (current > 1) {
+                        savedMusicVolume = current
+                        val ducked = (current * 0.35f).toInt().coerceAtLeast(1)
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, ducked, 0)
+                    }
+                }
+            } else {
+                savedMusicVolume?.let { original ->
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
+                    savedMusicVolume = null
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to adjust music stream volume: ${e.message}")
         }
     }
 
