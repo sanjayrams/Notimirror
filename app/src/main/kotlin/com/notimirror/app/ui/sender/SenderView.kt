@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
@@ -77,6 +78,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun SenderView(
     bridgeManager: BridgeManager,
+    onOpenSettings: () -> Unit,
     onSwitchRole: () -> Unit
 ) {
     val context = LocalContext.current
@@ -147,6 +149,12 @@ fun SenderView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TutorialButton(onClick = { showTutorial = true })
+                androidx.compose.material3.IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings & Updates", tint = CockpitColors.TextBright, modifier = Modifier.size(20.dp))
+                }
                 OutlinedButton(
                 onClick = onSwitchRole,
                 shape = RoundedCornerShape(12.dp),

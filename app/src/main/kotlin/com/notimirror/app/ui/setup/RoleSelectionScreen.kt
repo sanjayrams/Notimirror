@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -77,6 +78,7 @@ import com.notimirror.app.update.UpdateState
 @Composable
 fun RoleSelectionScreen(
     bridgeManager: BridgeManager,
+    onOpenSettings: () -> Unit = {},
     onRoleConfirmed: () -> Unit
 ) {
     val context = LocalContext.current
@@ -153,6 +155,12 @@ fun RoleSelectionScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TutorialButton(onClick = { showTutorial = true })
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings & Updates", tint = CockpitColors.TextBright, modifier = Modifier.size(18.dp))
+                }
                 InfoTipButton(
                     title = "HOW THE TWO PHONES WORK",
                     description = "• Main Pocket Phone: Stays safely in your jacket, reads calls, WhatsApp & Spotify, and sends them over offline Bluetooth.\n\n• Bike Cockpit Display: Mounts on your handlebars, shows large glanceable alerts, music controls, and group intercom beacons."
@@ -381,124 +389,6 @@ fun RoleSelectionScreen(
                 fontWeight = FontWeight.Black,
                 letterSpacing = 1.sp
             )
-        }
-
-        // GitHub OTA Update Card
-        AppUpdateCard(bridgeManager = bridgeManager)
-    }
-}
-
-@Composable
-private fun AppUpdateCard(bridgeManager: BridgeManager) {
-    val repo by bridgeManager.appUpdater.githubRepo.collectAsState()
-    val updateState by bridgeManager.appUpdater.updateState.collectAsState()
-    var repoInput by remember(repo) { mutableStateOf(repo) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(CockpitColors.DarkSurface)
-            .border(1.dp, CockpitColors.BorderSubtle, RoundedCornerShape(20.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "GIT AUTO-UPDATES",
-                color = CockpitColors.TextBright,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
-            )
-            Text(
-                text = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
-                color = CockpitColors.TextDim,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-
-        androidx.compose.material3.OutlinedTextField(
-            value = repoInput,
-            onValueChange = {
-                repoInput = it
-                bridgeManager.appUpdater.setGithubRepo(it)
-            },
-            label = { Text("GitHub Repo (owner/repo)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                focusedTextColor = CockpitColors.TextBright,
-                unfocusedTextColor = CockpitColors.TextBright,
-                focusedBorderColor = CockpitColors.NeonCyan,
-                unfocusedBorderColor = CockpitColors.BorderSubtle,
-                focusedLabelColor = CockpitColors.NeonCyan,
-                unfocusedLabelColor = CockpitColors.TextDim
-            )
-        )
-
-        when (val state = updateState) {
-            is UpdateState.Idle -> Unit
-            is UpdateState.Checking -> {
-                Text("Checking GitHub releases...", color = CockpitColors.NeonCyan, fontSize = 12.sp)
-            }
-            is UpdateState.UpToDate -> {
-                Text("You are on the latest build.", color = CockpitColors.SignalGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            is UpdateState.Available -> {
-                Text(
-                    text = "New build available: ${state.versionTag}",
-                    color = CockpitColors.NeonYellow,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Button(
-                    onClick = { bridgeManager.appUpdater.downloadAndInstall(state.downloadUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.SignalGreen, contentColor = CockpitColors.PureBlack)
-                ) {
-                    Text("Download & Install ${state.versionTag}", fontWeight = FontWeight.Bold)
-                }
-            }
-            is UpdateState.Downloading -> {
-                Text("Downloading update: ${state.progressPercent}%", color = CockpitColors.NeonCyan, fontSize = 12.sp)
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { state.progressPercent / 100f },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = CockpitColors.NeonCyan,
-                    trackColor = CockpitColors.DarkElevated
-                )
-            }
-            is UpdateState.ReadyToInstall -> {
-                Button(
-                    onClick = { bridgeManager.appUpdater.launchInstaller(state.apkFile) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.SignalGreen, contentColor = CockpitColors.PureBlack)
-                ) {
-                    Text("Install Downloaded APK", fontWeight = FontWeight.Bold)
-                }
-            }
-            is UpdateState.Error -> {
-                Text(state.message, color = CockpitColors.HazardRed, fontSize = 12.sp)
-            }
-        }
-
-        Button(
-            onClick = { bridgeManager.appUpdater.checkForUpdates() },
-            enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.DarkElevated, contentColor = CockpitColors.NeonCyan)
-        ) {
-            Text("Check for Updates on GitHub", fontWeight = FontWeight.Bold)
         }
     }
 }
