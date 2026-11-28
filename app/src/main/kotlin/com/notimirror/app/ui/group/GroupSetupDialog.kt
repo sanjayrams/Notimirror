@@ -48,8 +48,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.group.GroupStatus
+import com.notimirror.app.group.WebIntercomServer
 import com.notimirror.app.model.AudioRouteMode
 import com.notimirror.app.ui.components.InfoTipButton
+import com.notimirror.app.ui.components.QrCodeImage
 import com.notimirror.app.ui.theme.CockpitColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -386,6 +388,41 @@ fun GroupSetupDialog(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+
+                    if (groupStatus == GroupStatus.HOSTING && localIp != null) {
+                        val webUrl = "http://$localIp:${WebIntercomServer.HTTP_PORT}"
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CockpitColors.DarkSurface)
+                                .border(1.dp, CockpitColors.NeonCyan, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "IPHONE / SAFARI JOIN (NO INSTALL)",
+                                color = CockpitColors.NeonCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            QrCodeImage(content = webUrl, size = 140.dp)
+                            Text(
+                                text = webUrl,
+                                color = CockpitColors.NeonYellow,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "iPhone riders: connect to this Hotspot & scan with Camera",
+                                color = CockpitColors.TextDim,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                     Button(
                         onClick = {

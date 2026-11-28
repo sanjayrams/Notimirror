@@ -95,6 +95,35 @@ class GroupRideManager {
 
     private val connectedClients = ConcurrentHashMap<String, ClientSession>()
 
+    private val webIntercomServer = WebIntercomServer(
+        onBeaconFromWeb = { beacon ->
+            _incomingBeacons.tryEmit(beacon)
+            if (_status.value == GroupStatus.HOSTING) {
+                broadcastFromHost(GroupPacket.BeaconEvent(beacon), excludeSessionId = null)
+            }
+        },
+        onVoiceFromWeb = { voice ->
+            _incomingVoice.tryEmit(voice)
+            if (_status.value == GroupStatus.HOSTING) {
+                broadcastFromHost(GroupPacket.VoiceEvent(voice), excludeSessionId = null)
+            }
+        },
+        onMembersChanged = { rebuildAndBroadcastRoster() },
+        getAllMembers = { _members.value },
+        onWebRiderDropped = { lostMember ->
+            val dropBeacon = GroupBeaconPacket(
+                id = UUID.randomUUID().toString().take(8),
+                senderName = lostMember.riderName,
+                intercomBrand = lostMember.intercomBrand,
+                beaconType = BeaconType.DROPPED
+            )
+            _incomingBeacons.tryEmit(dropBeacon)
+            if (_status.value == GroupStatus.HOSTING) {
+                broadcastFromHost(GroupPacket.BeaconEvent(dropBeacon), excludeSessionId = null)
+            }
+        }
+    )
+
     private data class ClientSession(
         val id: String,
         val socket: Socket,
@@ -116,6 +145,7 @@ class GroupRideManager {
 
         val hostMember = GroupMember(myId, "$riderName (Host)", intercomBrand)
         _members.value = listOf(hostMember)
+        webIntercomServer.start()
 
         // Start UDP Discovery Responder
         discoveryJob = scope.launch {
@@ -220,10 +250,12 @@ class GroupRideManager {
             }
             is GroupPacket.BeaconEvent -> {
                 _incomingBeacons.emit(packet.beacon)
+                webIntercomServer.pushBeaconToWeb(packet.beacon)
                 broadcastFromHost(packet, excludeSessionId = sender.id)
             }
             is GroupPacket.VoiceEvent -> {
                 _incomingVoice.emit(packet.voice)
+                webIntercomServer.pushVoiceToWeb(packet.voice)
                 broadcastFromHost(packet, excludeSessionId = sender.id)
             }
             is GroupPacket.RosterEvent -> Unit
@@ -232,7 +264,9 @@ class GroupRideManager {
 
     private fun rebuildAndBroadcastRoster() {
         val hostMember = GroupMember(myId, "$riderName (Host)", intercomBrand)
-        val roster = listOf(hostMember) + connectedClients.values.mapNotNull { it.member }
+        val roster = listOf(hostMember) +
+            connectedClients.values.mapNotNull { it.member } +
+            webIntercomServer.getWebMembers()
         _members.value = roster
         scope.launch {
             broadcastFromHost(GroupPacket.RosterEvent(roster), excludeSessionId = null)
@@ -381,6 +415,8 @@ class GroupRideManager {
         scope.launch {
             when (_status.value) {
                 GroupStatus.HOSTING -> {
+                    if (packet is GroupPacket.BeaconEvent) webIntercomServer.pushBeaconToWeb(packet.beacon)
+                    if (packet is GroupPacket.VoiceEvent) webIntercomServer.pushVoiceToWeb(packet.voice)
                     broadcastFromHost(packet, excludeSessionId = null)
                 }
                 GroupStatus.CONNECTED -> {
@@ -401,6 +437,7 @@ class GroupRideManager {
     }
 
     fun stopGroup() {
+        webIntercomServer.stop()
         mainJob?.cancel()
         discoveryJob?.cancel()
         try {
