@@ -597,7 +597,7 @@ private fun GroupActionStrip(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                BeaconType.entries.forEach { beacon ->
+                BeaconType.entries.filter { it.isQuickButton }.forEach { beacon ->
                     val color = remember(beacon.colorHex) {
                         Color(beacon.colorHex.toColorInt())
                     }

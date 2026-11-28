@@ -86,7 +86,12 @@ class TTSManager(
     }
 
     fun speakGroupBeacon(senderName: String, spokenText: String) {
-        speak("$senderName says: $spokenText", isUrgent = true)
+        val phrase = if (spokenText.startsWith("dropped ") || spokenText.startsWith("rejoined ") || spokenText.startsWith("Lost ")) {
+            "$senderName $spokenText"
+        } else {
+            "$senderName says: $spokenText"
+        }
+        speak(phrase, isUrgent = true)
     }
 
     fun stop() {

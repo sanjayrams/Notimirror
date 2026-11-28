@@ -8,11 +8,18 @@ enum class AudioRouteMode {
     FORCE_HFP_SCO  // Forces Bluetooth HFP/SCO call channel to break into Edyell C6 / single-channel headsets
 }
 
-enum class BeaconType(val label: String, val spokenText: String, val colorHex: String) {
-    FUEL("FUEL", "Need fuel soon", "#FFB800"),
-    STOP("STOP", "Pulling over", "#FF2A4D"),
-    HAZARD("HAZARD", "Road hazard ahead", "#FF6D00"),
-    OK("ALL OK", "All good", "#00E676")
+enum class BeaconType(
+    val label: String,
+    val spokenText: String,
+    val colorHex: String,
+    val isQuickButton: Boolean = true
+) {
+    FUEL("FUEL", "Need fuel soon", "#FFB800", true),
+    STOP("STOP", "Pulling over", "#FF2A4D", true),
+    HAZARD("HAZARD", "Road hazard ahead", "#FF6D00", true),
+    OK("ALL OK", "All good", "#00E676", true),
+    DROPPED("OUT OF RANGE", "dropped out of the group", "#FF2A4D", false),
+    REJOINED("BACK IN PACK", "rejoined the group", "#00E676", false)
 }
 
 @Serializable

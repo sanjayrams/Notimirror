@@ -183,12 +183,23 @@ class GroupRideManager {
             } catch (e: Exception) {
                 Log.d(TAG, "Group client disconnected: ${session.id}")
             } finally {
+                val lostMember = session.member
                 connectedClients.remove(session.id)
                 try {
                     session.socket.close()
                 } catch (_: Exception) {
                 }
                 rebuildAndBroadcastRoster()
+                if (lostMember != null && _status.value == GroupStatus.HOSTING) {
+                    val dropBeacon = GroupBeaconPacket(
+                        id = UUID.randomUUID().toString().take(8),
+                        senderName = lostMember.riderName,
+                        intercomBrand = lostMember.intercomBrand,
+                        beaconType = BeaconType.DROPPED
+                    )
+                    _incomingBeacons.tryEmit(dropBeacon)
+                    broadcastFromHost(GroupPacket.BeaconEvent(dropBeacon), excludeSessionId = null)
+                }
             }
         }
     }
@@ -198,6 +209,14 @@ class GroupRideManager {
             is GroupPacket.JoinEvent -> {
                 sender.member = packet.member
                 rebuildAndBroadcastRoster()
+                val joinBeacon = GroupBeaconPacket(
+                    id = UUID.randomUUID().toString().take(8),
+                    senderName = packet.member.riderName,
+                    intercomBrand = packet.member.intercomBrand,
+                    beaconType = BeaconType.REJOINED
+                )
+                _incomingBeacons.emit(joinBeacon)
+                broadcastFromHost(GroupPacket.BeaconEvent(joinBeacon), excludeSessionId = sender.id)
             }
             is GroupPacket.BeaconEvent -> {
                 _incomingBeacons.emit(packet.beacon)
@@ -288,6 +307,7 @@ class GroupRideManager {
         intercomBrand = brand.ifBlank { "Intercom" }
 
         mainJob = scope.launch {
+            var wasConnected = false
             while (isActive) {
                 try {
                     _status.value = GroupStatus.CONNECTING
@@ -298,6 +318,7 @@ class GroupRideManager {
                     val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
 
                     _status.value = GroupStatus.CONNECTED
+                    wasConnected = true
                     val joinPacket = GroupPacket.JoinEvent(GroupMember(myId, riderName, intercomBrand))
                     writer.write(json.encodeToString<GroupPacket>(joinPacket) + "\n")
                     writer.flush()
@@ -315,6 +336,18 @@ class GroupRideManager {
                 } catch (e: CancellationException) {
                     break
                 } catch (e: Exception) {
+                    if (wasConnected) {
+                        wasConnected = false
+                        _incomingBeacons.tryEmit(
+                            GroupBeaconPacket(
+                                id = UUID.randomUUID().toString().take(8),
+                                senderName = "You",
+                                intercomBrand = intercomBrand,
+                                beaconType = BeaconType.DROPPED,
+                                message = "dropped out of the group"
+                            )
+                        )
+                    }
                     Log.w(TAG, "Group client connection error: ${e.message}. Retrying in 3s...")
                     _status.value = GroupStatus.CONNECTING
                     delay(3000)

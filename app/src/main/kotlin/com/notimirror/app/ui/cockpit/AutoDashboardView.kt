@@ -481,7 +481,7 @@ private fun CommsTile(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                BeaconType.entries.forEach { beacon ->
+                BeaconType.entries.filter { it.isQuickButton }.forEach { beacon ->
                     val col = Color(beacon.colorHex.toColorInt())
                     Box(
                         modifier = Modifier
