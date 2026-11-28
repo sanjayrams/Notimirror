@@ -41,7 +41,7 @@ class BluetoothAutoStartReceiver : BroadcastReceiver() {
                     BluetoothBridgeService.startReceiver(context.applicationContext, addr)
                 }
             }
-            DeviceRole.UNSET -> Unit
+            DeviceRole.SOLO, DeviceRole.UNSET -> Unit
         }
     }
 }

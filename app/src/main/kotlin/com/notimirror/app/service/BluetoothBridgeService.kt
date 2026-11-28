@@ -120,7 +120,7 @@ class BluetoothBridgeService : Service() {
         val effectiveAction = action ?: when (bridgeManager.deviceRole.value) {
             DeviceRole.SENDER -> ACTION_START_SENDER
             DeviceRole.RECEIVER -> ACTION_START_RECEIVER
-            DeviceRole.UNSET -> null
+            DeviceRole.SOLO, DeviceRole.UNSET -> null
         }
         if (effectiveAction == null) {
             stopSelf(startId)

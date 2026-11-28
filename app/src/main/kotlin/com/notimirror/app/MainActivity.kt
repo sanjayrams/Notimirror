@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
                             "NAME_ONBOARDING" -> {
                                 RiderNameScreen(bridgeManager = bridgeManager)
                             }
-                            DeviceRole.RECEIVER.name -> {
+                            DeviceRole.RECEIVER.name, DeviceRole.SOLO.name -> {
                                 CockpitHUDView(
                                     bridgeManager = bridgeManager,
                                     onOpenSettings = { isConfiguringRole = true }
@@ -148,12 +148,13 @@ class MainActivity : ComponentActivity() {
             DeviceRole.RECEIVER -> bridgeManager.targetBtAddress.value?.let { address ->
                 BluetoothBridgeService.startReceiver(this, address)
             }
-            DeviceRole.UNSET -> Unit
+            DeviceRole.SOLO, DeviceRole.UNSET -> Unit
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (bridgeManager.deviceRole.value == DeviceRole.RECEIVER &&
+        val role = bridgeManager.deviceRole.value
+        if ((role == DeviceRole.RECEIVER || role == DeviceRole.SOLO) &&
             (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_HEADSETHOOK) &&
             event?.repeatCount == 0
         ) {

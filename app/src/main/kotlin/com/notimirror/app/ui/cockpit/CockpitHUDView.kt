@@ -92,6 +92,7 @@ import com.notimirror.app.data.RideState
 import com.notimirror.app.group.GroupStatus
 import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.ConnectionStatus
+import com.notimirror.app.model.DeviceRole
 import com.notimirror.app.model.MediaAction
 import com.notimirror.app.model.MediaPlaybackPacket
 import com.notimirror.app.model.NotificationPacket
@@ -142,6 +143,7 @@ fun CockpitHUDView(
     val rideState by bridgeManager.rideState.collectAsState()
     val rideElapsedSeconds by bridgeManager.rideElapsedSeconds.collectAsState()
     val autoDetectRide by bridgeManager.autoDetectRide.collectAsState()
+    val isSoloMode = bridgeManager.deviceRole.collectAsState().value == DeviceRole.SOLO
 
     var showGroupDialog by remember { mutableStateOf(false) }
     var showAndroidAutoDialog by remember { mutableStateOf(false) }
@@ -246,7 +248,8 @@ fun CockpitHUDView(
                 onOpenGroup = { showGroupDialog = true },
                 onOpenSettings = onOpenSettings,
                 onLaunchAndroidAuto = { isAutoDashboardMode = !isAutoDashboardMode },
-                isAutoDashboardMode = isAutoDashboardMode
+                isAutoDashboardMode = isAutoDashboardMode,
+                isSoloMode = isSoloMode
             )
 
             if (isAutoDashboardMode) {
@@ -682,7 +685,8 @@ private fun TopCockpitBar(
     onOpenGroup: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchAndroidAuto: () -> Unit,
-    isAutoDashboardMode: Boolean = false
+    isAutoDashboardMode: Boolean = false,
+    isSoloMode: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -696,11 +700,15 @@ private fun TopCockpitBar(
     ) {
         // Link Status Pill
         val statusColor by animateColorAsState(
-            targetValue = when (connectionStatus) {
-                ConnectionStatus.CONNECTED -> CockpitColors.SignalGreen
-                ConnectionStatus.CONNECTING -> CockpitColors.NeonYellow
-                ConnectionStatus.LISTENING -> CockpitColors.NeonCyan
-                ConnectionStatus.DISCONNECTED -> CockpitColors.HazardRed
+            targetValue = if (isSoloMode) {
+                CockpitColors.SignalGreen
+            } else {
+                when (connectionStatus) {
+                    ConnectionStatus.CONNECTED -> CockpitColors.SignalGreen
+                    ConnectionStatus.CONNECTING -> CockpitColors.NeonYellow
+                    ConnectionStatus.LISTENING -> CockpitColors.NeonCyan
+                    ConnectionStatus.DISCONNECTED -> CockpitColors.HazardRed
+                }
             },
             label = "StatusColorAnim"
         )
@@ -716,11 +724,15 @@ private fun TopCockpitBar(
                     .background(statusColor)
             )
             Text(
-                text = when (connectionStatus) {
-                    ConnectionStatus.CONNECTED -> (deviceName ?: "LINK").take(10)
-                    ConnectionStatus.CONNECTING -> "LINKING"
-                    ConnectionStatus.LISTENING -> "STANDBY"
-                    ConnectionStatus.DISCONNECTED -> "OFFLINE"
+                text = if (isSoloMode) {
+                    "SOLO"
+                } else {
+                    when (connectionStatus) {
+                        ConnectionStatus.CONNECTED -> (deviceName ?: "LINK").take(10)
+                        ConnectionStatus.CONNECTING -> "LINKING"
+                        ConnectionStatus.LISTENING -> "STANDBY"
+                        ConnectionStatus.DISCONNECTED -> "OFFLINE"
+                    }
                 },
                 color = statusColor,
                 fontSize = 11.sp,

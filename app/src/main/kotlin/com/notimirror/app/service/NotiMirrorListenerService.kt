@@ -107,7 +107,8 @@ class NotiMirrorListenerService : NotificationListenerService() {
     }
 
     private fun publishCurrentMediaState() {
-        if (bridgeManager.deviceRole.value != DeviceRole.SENDER) return
+        val role = bridgeManager.deviceRole.value
+        if (role != DeviceRole.SENDER && role != DeviceRole.SOLO) return
         val controller = activeMediaController ?: return
         val meta = controller.metadata
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
@@ -138,8 +139,9 @@ class NotiMirrorListenerService : NotificationListenerService() {
         super.onNotificationPosted(sbn)
         if (sbn == null) return
 
-        // Only mirror if configured as SENDER (Main Phone)
-        if (bridgeManager.deviceRole.value != DeviceRole.SENDER) return
+        // Mirror if configured as SENDER (Main Phone) or SOLO (Single Phone)
+        val role = bridgeManager.deviceRole.value
+        if (role != DeviceRole.SENDER && role != DeviceRole.SOLO) return
 
         val packageName = sbn.packageName ?: return
 

@@ -197,6 +197,15 @@ fun RoleSelectionScreen(
             onClick = { selectedRole = DeviceRole.SENDER }
         )
 
+        // Option 3: Single Phone Mode (Solo / Group Rider with 1 phone)
+        RoleCard(
+            title = "🧭 Single Phone Mode (1-Phone Rider)",
+            subtitle = "Only using 1 phone? Get the full Cockpit HUD, Auto Dashboard, music controls, and Group Intercom (Cardo/Sena/Edyell) without a second phone.",
+            isSelected = selectedRole == DeviceRole.SOLO,
+            accentColor = CockpitColors.SignalGreen,
+            onClick = { selectedRole = DeviceRole.SOLO }
+        )
+
         // If Bike Cockpit is chosen, show Paired Bluetooth Devices list to connect to Pocket Phone
         AnimatedVisibility(visible = selectedRole == DeviceRole.RECEIVER) {
             Column(
@@ -327,13 +336,16 @@ fun RoleSelectionScreen(
                         }
                     } else if (selectedRole == DeviceRole.SENDER) {
                         BluetoothBridgeService.startSender(context)
+                    } else if (selectedRole == DeviceRole.SOLO) {
+                        BluetoothBridgeService.stop(context)
                     }
                     onRoleConfirmed()
                 }
             },
-            enabled = selectedRole != DeviceRole.UNSET && hasBluetoothPermission &&
-                    bridgeManager.bluetoothController.isBluetoothSupported && isBluetoothEnabled &&
-                    (selectedRole != DeviceRole.RECEIVER || targetBtAddress != null),
+            enabled = selectedRole != DeviceRole.UNSET &&
+                    (selectedRole == DeviceRole.SOLO ||
+                        (hasBluetoothPermission && bridgeManager.bluetoothController.isBluetoothSupported && isBluetoothEnabled &&
+                            (selectedRole != DeviceRole.RECEIVER || targetBtAddress != null))),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -348,7 +360,7 @@ fun RoleSelectionScreen(
             Text(
                 text = when {
                     selectedRole == DeviceRole.RECEIVER && targetBtAddress == null -> "SELECT THE PRIMARY PHONE FIRST"
-                    selectedRole == DeviceRole.RECEIVER -> "CONTINUE TO COCKPIT HUD"
+                    selectedRole == DeviceRole.RECEIVER || selectedRole == DeviceRole.SOLO -> "CONTINUE TO COCKPIT HUD"
                     selectedRole == DeviceRole.SENDER -> "CONTINUE TO SENDER DASHBOARD"
                     else -> "SELECT A PHONE ROLE"
                 },

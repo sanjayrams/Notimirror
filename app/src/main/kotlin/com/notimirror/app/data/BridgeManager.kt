@@ -294,6 +294,13 @@ class BridgeManager private constructor(private val context: Context) {
             return
         }
 
+        // If in SOLO single-phone mode, update local cockpit HUD directly
+        if (_deviceRole.value == DeviceRole.SOLO) {
+            _activeNotification.value = notification
+            _recentNotifications.value = listOf(notification) + _recentNotifications.value.take(29)
+            return
+        }
+
         // Send over Bluetooth if in SENDER mode
         scope.launch {
             val sent = bluetoothController.sendPacket(AppPacket.NotificationEvent(notification))
@@ -352,12 +359,20 @@ class BridgeManager private constructor(private val context: Context) {
     }
 
     fun sendMediaCommand(action: MediaAction) {
+        if (_deviceRole.value == DeviceRole.SOLO) {
+            onMediaCommandListener?.invoke(action)
+            return
+        }
         scope.launch {
             bluetoothController.sendPacket(AppPacket.MediaCommandEvent(action))
         }
     }
 
     fun sendDuckMusic(isDucking: Boolean) {
+        if (_deviceRole.value == DeviceRole.SOLO) {
+            intercomAudioManager.setExternalDucking(isDucking)
+            return
+        }
         scope.launch {
             bluetoothController.sendPacket(AppPacket.DuckMusicEvent(isDucking))
         }
