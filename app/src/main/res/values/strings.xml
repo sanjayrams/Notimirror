@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">NotiMirror</string>
+    <string name="accessibility_service_desc">Allows your mounted bike phone to send taps and map pan gestures to your Main Phone during Screen Mirroring.</string>
 </resources>

@@ -1,10 +1,14 @@
 package com.notimirror.app.ui.sender
 
 import android.content.ComponentName
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -66,6 +70,8 @@ import androidx.core.app.NotificationManagerCompat
 import com.notimirror.app.data.BridgeManager
 import com.notimirror.app.model.ConnectionStatus
 import com.notimirror.app.model.NotificationPacket
+import com.notimirror.app.mirror.ScreenMirrorService
+import com.notimirror.app.mirror.TouchForwardingService
 import com.notimirror.app.service.BluetoothBridgeService
 import com.notimirror.app.service.NotiMirrorListenerService
 import com.notimirror.app.ui.components.InfoTipButton
@@ -91,10 +97,23 @@ fun SenderView(
         mutableStateOf(isNotificationServiceEnabled(context))
     }
 
+    val isMirrorRunning by ScreenMirrorService.isRunning.collectAsState()
+    val hasMirrorViewer by ScreenMirrorService.hasViewer.collectAsState()
+    var isAccessibilityEnabled by remember { mutableStateOf(TouchForwardingService.isEnabled) }
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            ScreenMirrorService.start(context, result.resultCode, result.data!!)
+        }
+    }
+
     // Refresh permission status when coming back to screen
     LaunchedEffect(Unit) {
         while (true) {
             isNotificationAccessGranted = isNotificationServiceEnabled(context)
+            isAccessibilityEnabled = TouchForwardingService.isEnabled
             delay(1500)
         }
     }
@@ -464,6 +483,94 @@ fun SenderView(
                     colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.DarkElevated, contentColor = CockpitColors.TextBright)
                 ) {
                     Text("Hotspot", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Live Screen Mirror + Accessibility Touch Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(CockpitColors.DarkSurface)
+                .border(
+                    1.dp,
+                    if (isMirrorRunning) CockpitColors.SignalGreen else CockpitColors.BorderSubtle,
+                    RoundedCornerShape(20.dp)
+                )
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "LIVE SCREEN MIRROR + TOUCH",
+                    color = CockpitColors.TextBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+                InfoTipButton(
+                    title = "FREE LIVE SCREEN MIRROR",
+                    description = "Streams your Main Phone's live Google Maps / Waze / Spotify screen over Wi-Fi Hotspot to your mounted bike phone at 30fps!\n\nEnable 'NotiMirror Touch Control' in Accessibility Settings so taps & map swipes on the bike phone control this phone."
+                )
+            }
+
+            val hostIp = remember(isMirrorRunning) {
+                bridgeManager.groupRideManager.getLocalIpv4Address() ?: "Turn on Hotspot"
+            }
+            Text(
+                text = when {
+                    hasMirrorViewer -> "Streaming Live to Bike ($hostIp)"
+                    isMirrorRunning -> "Mirror Server Ready • IP: $hostIp"
+                    else -> "Mirror this screen to your mounted bike phone"
+                },
+                color = if (isMirrorRunning) CockpitColors.SignalGreen else CockpitColors.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (isMirrorRunning) {
+                            ScreenMirrorService.stop(context)
+                        } else {
+                            val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                            mediaProjectionLauncher.launch(mpm.createScreenCaptureIntent())
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isMirrorRunning) CockpitColors.HazardRed else CockpitColors.NeonCyan,
+                        contentColor = CockpitColors.PureBlack
+                    )
+                ) {
+                    Text(if (isMirrorRunning) "Stop Mirror" else "Start Mirror", fontWeight = FontWeight.Black, fontSize = 12.sp)
+                }
+
+                Button(
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isAccessibilityEnabled) CockpitColors.SignalGreen else CockpitColors.DarkElevated,
+                        contentColor = if (isAccessibilityEnabled) CockpitColors.PureBlack else CockpitColors.NeonYellow
+                    )
+                ) {
+                    Text(if (isAccessibilityEnabled) "Touch: ON" else "Enable Touch", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }

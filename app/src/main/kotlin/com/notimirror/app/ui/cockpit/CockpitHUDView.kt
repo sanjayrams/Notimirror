@@ -150,6 +150,7 @@ fun CockpitHUDView(
     var showGroupDialog by remember { mutableStateOf(false) }
     var showTutorialDialog by remember { mutableStateOf(false) }
     var isAutoDashboardMode by remember { mutableStateOf(false) }
+    var isLiveMirrorMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(audioRouteMode) {
         ttsManager.routeMode = audioRouteMode
@@ -212,6 +213,14 @@ fun CockpitHUDView(
         TutorialDialog(onDismiss = { showTutorialDialog = false })
     }
 
+    if (isLiveMirrorMode) {
+        ScreenMirrorView(
+            bridgeManager = bridgeManager,
+            onExit = { isLiveMirrorMode = false }
+        )
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -238,6 +247,7 @@ fun CockpitHUDView(
                 onOpenTutorial = { showTutorialDialog = true },
                 onOpenSettings = onOpenSettings,
                 onLaunchAndroidAuto = { isAutoDashboardMode = !isAutoDashboardMode },
+                onOpenLiveMirror = { isLiveMirrorMode = true },
                 isAutoDashboardMode = isAutoDashboardMode,
                 isSoloMode = isSoloMode
             )
@@ -714,6 +724,7 @@ private fun TopCockpitBar(
     onOpenTutorial: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchAndroidAuto: () -> Unit,
+    onOpenLiveMirror: () -> Unit,
     isAutoDashboardMode: Boolean = false,
     isSoloMode: Boolean = false
 ) {
@@ -854,6 +865,35 @@ private fun TopCockpitBar(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black
                     )
+                }
+            }
+
+            if (!isSoloMode) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(CockpitColors.DarkElevated)
+                        .border(1.dp, CockpitColors.SignalGreen.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clickable { onOpenLiveMirror() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(CockpitColors.SignalGreen)
+                        )
+                        Text(
+                            text = "LIVE",
+                            color = CockpitColors.SignalGreen,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
                 }
             }
         }
