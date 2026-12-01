@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.notimirror.app.data.BridgeManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import androidx.compose.material.icons.filled.QrCodeScanner
 import com.notimirror.app.group.GroupStatus
 import com.notimirror.app.group.WebIntercomServer
 import com.notimirror.app.model.AudioRouteMode
@@ -63,14 +67,21 @@ fun GroupSetupDialog(
     val groupStatus by bridgeManager.groupRideManager.status.collectAsState()
     val localIp by bridgeManager.groupRideManager.localIp.collectAsState()
     val members by bridgeManager.groupRideManager.members.collectAsState()
-    val discoveredHosts by bridgeManager.groupRideManager.discoveredHosts.collectAsState()
     val savedName by bridgeManager.riderName.collectAsState()
     val savedBrand by bridgeManager.intercomBrand.collectAsState()
     val audioRouteMode by bridgeManager.audioRouteMode.collectAsState()
 
     var riderName by remember(savedName) { mutableStateOf(savedName) }
     var intercomBrand by remember(savedBrand) { mutableStateOf(savedBrand) }
-    var hostIpInput by remember { mutableStateOf("") }
+    var hostIpInput by remember { mutableStateOf(bridgeManager.groupRideManager.getWifiGatewayIp().orEmpty()) }
+
+    val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val scanned = result.contents
+        if (!scanned.isNullOrBlank()) {
+            bridgeManager.setRiderIdentity(riderName, intercomBrand)
+            bridgeManager.groupRideManager.joinGroup(scanned, riderName, intercomBrand)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -403,13 +414,13 @@ fun GroupSetupDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "IPHONE / SAFARI JOIN (NO INSTALL)",
+                                text = "SCAN TO JOIN (ANDROID & IPHONE)",
                                 color = CockpitColors.NeonCyan,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace
                             )
-                            QrCodeImage(content = webUrl, size = 140.dp)
+                            QrCodeImage(content = webUrl, size = 150.dp)
                             Text(
                                 text = webUrl,
                                 color = CockpitColors.NeonYellow,
@@ -418,7 +429,7 @@ fun GroupSetupDialog(
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
-                                text = "iPhone riders: connect to this Hotspot & scan with Camera",
+                                text = "1. Connect to this Hotspot\n2. Android: tap 'Scan Host QR' • iPhone: scan with Camera",
                                 color = CockpitColors.TextDim,
                                 fontSize = 11.sp
                             )
@@ -452,50 +463,35 @@ fun GroupSetupDialog(
                     Text("Host Group (Turn On Hotspot)", fontWeight = FontWeight.Bold)
                 }
 
-                // Join Group Section
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "OR JOIN A RIDER'S HOTSPOT",
-                        color = CockpitColors.TextDim,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(CockpitColors.DarkElevated)
-                            .clickable { bridgeManager.groupRideManager.scanForHosts() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = CockpitColors.NeonCyan, modifier = Modifier.size(14.dp))
-                        Text("Scan", color = CockpitColors.NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                // Join Group via QR Code (Primary for all riders)
+                Text(
+                    text = "OR JOIN A HOSTED GROUP",
+                    color = CockpitColors.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
 
-                discoveredHosts.forEach { host ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(CockpitColors.DarkElevated)
-                            .clickable {
-                                bridgeManager.setRiderIdentity(riderName, intercomBrand)
-                                bridgeManager.groupRideManager.joinGroup(host.ipAddress, riderName, intercomBrand)
-                            }
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(host.riderName, color = CockpitColors.TextBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("Tap to Join (${host.ipAddress})", color = CockpitColors.NeonCyan, fontSize = 12.sp)
-                    }
+                Button(
+                    onClick = {
+                        val options = ScanOptions().apply {
+                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            setPrompt("Point camera at the Host's NotiMirror QR Code")
+                            setBeepEnabled(true)
+                            setOrientationLocked(false)
+                        }
+                        qrScannerLauncher.launch(options)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CockpitColors.SignalGreen,
+                        contentColor = CockpitColors.PureBlack
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("SCAN HOST QR CODE", fontWeight = FontWeight.Black)
                 }
 
                 Row(
@@ -506,7 +502,8 @@ fun GroupSetupDialog(
                     OutlinedTextField(
                         value = hostIpInput,
                         onValueChange = { hostIpInput = it },
-                        placeholder = { Text("Host IP (e.g. 192.168.43.1)", fontSize = 12.sp) },
+                        label = { Text("Hotspot Host IP (Auto-detected)") },
+                        placeholder = { Text("192.168.43.1", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -524,7 +521,7 @@ fun GroupSetupDialog(
                             }
                         },
                         enabled = hostIpInput.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.SignalGreen, contentColor = CockpitColors.PureBlack),
+                        colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.DarkElevated, contentColor = CockpitColors.NeonCyan),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.height(52.dp)
                     ) {

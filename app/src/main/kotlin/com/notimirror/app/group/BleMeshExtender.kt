@@ -153,14 +153,12 @@ class BleMeshExtender(private val context: Context) {
             scanner = adapter.bluetoothLeScanner
             advertiser = adapter.bluetoothLeAdvertiser
 
-            val filter = ScanFilter.Builder()
-                .setManufacturerData(MANUFACTURER_ID, byteArrayOf())
-                .build()
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build()
 
-            scanner?.startScan(listOf(filter), settings, scanCallback)
+            // Pass null filter list so all Android OEMs (Samsung/Xiaomi/Pixel) deliver manufacturer data reliably
+            scanner?.startScan(null, settings, scanCallback)
             _isMeshActive.value = true
             Log.d(TAG, "BLE Mesh Extender started")
         } catch (e: Exception) {

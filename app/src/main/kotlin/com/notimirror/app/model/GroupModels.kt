@@ -67,4 +67,8 @@ sealed class GroupPacket {
     @Serializable
     @SerialName("voice")
     data class VoiceEvent(val voice: GroupVoicePacket) : GroupPacket()
+
+    @Serializable
+    @SerialName("ping")
+    data class PingEvent(val ts: Long = System.currentTimeMillis()) : GroupPacket()
 }

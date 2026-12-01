@@ -73,7 +73,7 @@ class BridgeManager private constructor(private val context: Context) {
     val bluetoothController = BluetoothController(context)
     val intercomAudioManager = IntercomAudioManager(context)
     val voicePTTManager = VoicePTTManager(intercomAudioManager)
-    val groupRideManager = GroupRideManager()
+    val groupRideManager = GroupRideManager(context)
     val bleMeshExtender = BleMeshExtender(context)
     val appUpdater = AppUpdater(context)
 

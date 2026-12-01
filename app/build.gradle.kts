@@ -81,6 +81,7 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.zxing.core)
+  implementation(libs.zxing.android.embedded)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests

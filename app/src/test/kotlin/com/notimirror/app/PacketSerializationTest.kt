@@ -1,6 +1,7 @@
 package com.notimirror.app
 
 import com.notimirror.app.group.BleMeshExtender
+import com.notimirror.app.group.GroupRideManager
 import com.notimirror.app.model.AppPacket
 import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.GroupBeaconPacket
@@ -126,6 +127,13 @@ class PacketSerializationTest {
         assertEquals(6, decoded?.ttl)
         assertEquals(BeaconType.HAZARD, decoded?.type)
         assertEquals("Sanjay", decoded?.senderName)
+    }
+
+    @Test
+    fun testQrHostIpExtraction() {
+        assertEquals("192.168.43.1", GroupRideManager.extractHostIpFromQr("http://192.168.43.1:45456"))
+        assertEquals("192.168.137.1", GroupRideManager.extractHostIpFromQr("192.168.137.1"))
+        assertEquals("192.168.1.50", GroupRideManager.extractHostIpFromQr("https://192.168.1.50:45456/"))
     }
 }
 

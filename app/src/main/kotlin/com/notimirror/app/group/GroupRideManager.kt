@@ -1,5 +1,8 @@
 package com.notimirror.app.group
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.util.Log
 import com.notimirror.app.model.BeaconType
 import com.notimirror.app.model.GroupBeaconPacket
@@ -11,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,10 +31,8 @@ import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
-import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.Inet4Address
-import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -43,19 +46,23 @@ enum class GroupStatus {
     CONNECTED
 }
 
-data class DiscoveredHost(
-    val riderName: String,
-    val ipAddress: String
-)
-
-class GroupRideManager {
+class GroupRideManager(private val context: Context? = null) {
 
     companion object {
         private const val TAG = "GroupRideManager"
         const val TCP_PORT = 45454
-        const val UDP_DISCOVERY_PORT = 45455
-        private const val DISCOVERY_QUERY = "NOTIMIRROR_DISCOVER"
-        private const val DISCOVERY_REPLY_PREFIX = "NOTIMIRROR_HOST:"
+        private const val SOCKET_TIMEOUT_MS = 12_000
+        private const val HEARTBEAT_INTERVAL_MS = 4_000L
+
+        fun extractHostIpFromQr(raw: String): String {
+            val trimmed = raw.trim()
+            return trimmed
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .substringBefore("/")
+                .substringBefore(":")
+                .trim()
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -76,9 +83,6 @@ class GroupRideManager {
     private val _members = MutableStateFlow<List<GroupMember>>(emptyList())
     val members: StateFlow<List<GroupMember>> = _members.asStateFlow()
 
-    private val _discoveredHosts = MutableStateFlow<List<DiscoveredHost>>(emptyList())
-    val discoveredHosts: StateFlow<List<DiscoveredHost>> = _discoveredHosts.asStateFlow()
-
     private val _incomingBeacons = MutableSharedFlow<GroupBeaconPacket>(extraBufferCapacity = 32)
     val incomingBeacons: SharedFlow<GroupBeaconPacket> = _incomingBeacons.asSharedFlow()
 
@@ -86,12 +90,11 @@ class GroupRideManager {
     val incomingVoice: SharedFlow<GroupVoicePacket> = _incomingVoice.asSharedFlow()
 
     private var serverSocket: ServerSocket? = null
-    private var discoverySocket: DatagramSocket? = null
     private var clientSocket: Socket? = null
-    private var clientWriter: BufferedWriter? = null
+    private var clientSendChannel: Channel<String>? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private var mainJob: Job? = null
-    private var discoveryJob: Job? = null
 
     private val connectedClients = ConcurrentHashMap<String, ClientSession>()
 
@@ -124,18 +127,41 @@ class GroupRideManager {
         }
     )
 
-    private data class ClientSession(
+    private class ClientSession(
         val id: String,
         val socket: Socket,
-        val writer: BufferedWriter,
+        val sendChannel: Channel<String>,
         var member: GroupMember? = null
     )
 
     var riderName: String = "Rider"
     var intercomBrand: String = "Cardo / Sena"
 
+    private fun acquireWifiLock() {
+        try {
+            if (wifiLock == null) {
+                val wm = context?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                @Suppress("DEPRECATION")
+                wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "NotiMirror:GroupLock")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            wifiLock?.acquire()
+        } catch (e: Exception) {
+            Log.w(TAG, "WifiLock unavailable: ${e.message}")
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+    }
+
     fun startHosting(name: String, brand: String) {
         stopGroup()
+        acquireWifiLock()
         riderName = name.ifBlank { "Lead Rider" }
         intercomBrand = brand.ifBlank { "Intercom" }
 
@@ -147,37 +173,6 @@ class GroupRideManager {
         _members.value = listOf(hostMember)
         webIntercomServer.start()
 
-        // Start UDP Discovery Responder
-        discoveryJob = scope.launch {
-            try {
-                val udp = DatagramSocket(UDP_DISCOVERY_PORT)
-                udp.broadcast = true
-                discoverySocket = udp
-                val buf = ByteArray(256)
-                while (isActive) {
-                    val packet = DatagramPacket(buf, buf.size)
-                    udp.receive(packet)
-                    val msg = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
-                    if (msg == DISCOVERY_QUERY) {
-                        val currentIp = getLocalIpv4Address() ?: continue
-                        val reply = "$DISCOVERY_REPLY_PREFIX$riderName|$currentIp"
-                        val replyBytes = reply.toByteArray(Charsets.UTF_8)
-                        val replyPacket = DatagramPacket(
-                            replyBytes,
-                            replyBytes.size,
-                            packet.address,
-                            packet.port
-                        )
-                        udp.send(replyPacket)
-                    }
-                }
-            } catch (e: CancellationException) {
-                // Normal stop
-            } catch (e: Exception) {
-                Log.w(TAG, "UDP discovery responder stopped: ${e.message}")
-            }
-        }
-
         // Start TCP Server
         mainJob = scope.launch {
             try {
@@ -185,14 +180,15 @@ class GroupRideManager {
                 serverSocket = sSocket
                 while (isActive) {
                     val socket = sSocket.accept()
+                    socket.tcpNoDelay = true
+                    socket.soTimeout = SOCKET_TIMEOUT_MS
                     val sessionId = UUID.randomUUID().toString().take(8)
-                    val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
-                    val session = ClientSession(sessionId, socket, writer)
+                    val channel = Channel<String>(capacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+                    val session = ClientSession(sessionId, socket, channel)
                     connectedClients[sessionId] = session
-                    launchClientReader(session)
+                    launchClientSession(session)
                 }
-            } catch (e: CancellationException) {
-                // Normal stop
+            } catch (_: CancellationException) {
             } catch (e: Exception) {
                 Log.e(TAG, "Group host server error: ${e.message}")
                 _status.value = GroupStatus.IDLE
@@ -200,7 +196,31 @@ class GroupRideManager {
         }
     }
 
-    private fun launchClientReader(session: ClientSession) {
+    private fun launchClientSession(session: ClientSession) {
+        // Dedicated non-blocking writer + heartbeat per client so 1 lagging rider never blocks 14 others
+        val writerJob = scope.launch {
+            try {
+                val writer = BufferedWriter(OutputStreamWriter(session.socket.getOutputStream(), Charsets.UTF_8))
+                for (msg in session.sendChannel) {
+                    writer.write(msg)
+                    writer.flush()
+                }
+            } catch (_: Exception) {
+                try {
+                    session.socket.close()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        val heartbeatJob = scope.launch {
+            val pingPayload = json.encodeToString<GroupPacket>(GroupPacket.PingEvent()) + "\n"
+            while (isActive) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                session.sendChannel.trySend(pingPayload)
+            }
+        }
+
         scope.launch {
             try {
                 val reader = BufferedReader(InputStreamReader(session.socket.getInputStream(), Charsets.UTF_8))
@@ -211,8 +231,11 @@ class GroupRideManager {
                     handleHostIncoming(session, packet)
                 }
             } catch (e: Exception) {
-                Log.d(TAG, "Group client disconnected: ${session.id}")
+                Log.d(TAG, "Group client disconnected: ${session.id} (${e.message})")
             } finally {
+                heartbeatJob.cancel()
+                writerJob.cancel()
+                session.sendChannel.close()
                 val lostMember = session.member
                 connectedClients.remove(session.id)
                 try {
@@ -228,6 +251,7 @@ class GroupRideManager {
                         beaconType = BeaconType.DROPPED
                     )
                     _incomingBeacons.tryEmit(dropBeacon)
+                    webIntercomServer.pushBeaconToWeb(dropBeacon)
                     broadcastFromHost(GroupPacket.BeaconEvent(dropBeacon), excludeSessionId = null)
                 }
             }
@@ -246,6 +270,7 @@ class GroupRideManager {
                     beaconType = BeaconType.REJOINED
                 )
                 _incomingBeacons.emit(joinBeacon)
+                webIntercomServer.pushBeaconToWeb(joinBeacon)
                 broadcastFromHost(GroupPacket.BeaconEvent(joinBeacon), excludeSessionId = sender.id)
             }
             is GroupPacket.BeaconEvent -> {
@@ -258,6 +283,9 @@ class GroupRideManager {
                 webIntercomServer.pushVoiceToWeb(packet.voice)
                 broadcastFromHost(packet, excludeSessionId = sender.id)
             }
+            is GroupPacket.PingEvent -> {
+                // Keepalive ack
+            }
             is GroupPacket.RosterEvent -> Unit
         }
     }
@@ -268,94 +296,72 @@ class GroupRideManager {
             connectedClients.values.mapNotNull { it.member } +
             webIntercomServer.getWebMembers()
         _members.value = roster
-        scope.launch {
-            broadcastFromHost(GroupPacket.RosterEvent(roster), excludeSessionId = null)
-        }
+        broadcastFromHost(GroupPacket.RosterEvent(roster), excludeSessionId = null)
     }
 
     private fun broadcastFromHost(packet: GroupPacket, excludeSessionId: String?) {
         val encoded = json.encodeToString(packet) + "\n"
         connectedClients.values.forEach { session ->
             if (session.id != excludeSessionId) {
-                try {
-                    synchronized(session.writer) {
-                        session.writer.write(encoded)
-                        session.writer.flush()
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed relaying to client ${session.id}: ${e.message}")
-                }
+                session.sendChannel.trySend(encoded)
             }
         }
     }
 
-    fun scanForHosts() {
-        scope.launch {
-            val found = mutableMapOf<String, DiscoveredHost>()
-            _discoveredHosts.value = emptyList()
-            try {
-                DatagramSocket().use { socket ->
-                    socket.broadcast = true
-                    socket.soTimeout = 1500
-                    val queryBytes = DISCOVERY_QUERY.toByteArray(Charsets.UTF_8)
-                    val targets = listOf("255.255.255.255", getSubnetBroadcastAddress())
-                        .distinct()
-                        .mapNotNull { ip -> ip?.let { InetAddress.getByName(it) } }
-
-                    for (target in targets) {
-                        try {
-                            socket.send(DatagramPacket(queryBytes, queryBytes.size, target, UDP_DISCOVERY_PORT))
-                        } catch (_: Exception) {
-                        }
-                    }
-
-                    val buf = ByteArray(256)
-                    val endAt = System.currentTimeMillis() + 1800L
-                    while (System.currentTimeMillis() < endAt) {
-                        try {
-                            val reply = DatagramPacket(buf, buf.size)
-                            socket.receive(reply)
-                            val msg = String(reply.data, 0, reply.length, Charsets.UTF_8).trim()
-                            if (msg.startsWith(DISCOVERY_REPLY_PREFIX)) {
-                                val payload = msg.removePrefix(DISCOVERY_REPLY_PREFIX)
-                                val parts = payload.split("|")
-                                if (parts.size == 2) {
-                                    found[parts[1]] = DiscoveredHost(parts[0], parts[1])
-                                    _discoveredHosts.value = found.values.toList()
-                                }
-                            }
-                        } catch (_: Exception) {
-                            break
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Host scan failed: ${e.message}")
-            }
-        }
-    }
-
-    fun joinGroup(hostIpAddress: String, name: String, brand: String) {
+    fun joinGroup(hostIpOrUrl: String, name: String, brand: String) {
         stopGroup()
+        acquireWifiLock()
+        val cleanIp = extractHostIpFromQr(hostIpOrUrl)
+        if (cleanIp.isBlank()) return
+
         riderName = name.ifBlank { "Rider" }
         intercomBrand = brand.ifBlank { "Intercom" }
 
         mainJob = scope.launch {
             var wasConnected = false
             while (isActive) {
+                var writerJob: Job? = null
+                var heartbeatJob: Job? = null
                 try {
                     _status.value = GroupStatus.CONNECTING
-                    val socket = Socket(hostIpAddress.trim(), TCP_PORT)
+                    val socket = Socket()
+                    socket.tcpNoDelay = true
+                    socket.soTimeout = SOCKET_TIMEOUT_MS
+                    socket.connect(InetSocketAddress(cleanIp, TCP_PORT), 5000)
                     clientSocket = socket
-                    val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
-                    clientWriter = writer
-                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
 
+                    val sendChan = Channel<String>(capacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+                    clientSendChannel = sendChan
+
+                    writerJob = launch {
+                        try {
+                            val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
+                            for (msg in sendChan) {
+                                writer.write(msg)
+                                writer.flush()
+                            }
+                        } catch (_: Exception) {
+                            try {
+                                socket.close()
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+
+                    heartbeatJob = launch {
+                        val pingPayload = json.encodeToString<GroupPacket>(GroupPacket.PingEvent()) + "\n"
+                        while (isActive) {
+                            delay(HEARTBEAT_INTERVAL_MS)
+                            sendChan.trySend(pingPayload)
+                        }
+                    }
+
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                     _status.value = GroupStatus.CONNECTED
                     wasConnected = true
+
                     val joinPacket = GroupPacket.JoinEvent(GroupMember(myId, riderName, intercomBrand))
-                    writer.write(json.encodeToString<GroupPacket>(joinPacket) + "\n")
-                    writer.flush()
+                    sendChan.trySend(json.encodeToString<GroupPacket>(joinPacket) + "\n")
 
                     while (isActive) {
                         val line = reader.readLine() ?: break
@@ -364,7 +370,7 @@ class GroupRideManager {
                             is GroupPacket.RosterEvent -> _members.value = packet.members
                             is GroupPacket.BeaconEvent -> _incomingBeacons.emit(packet.beacon)
                             is GroupPacket.VoiceEvent -> _incomingVoice.emit(packet.voice)
-                            is GroupPacket.JoinEvent -> Unit
+                            is GroupPacket.JoinEvent, is GroupPacket.PingEvent -> Unit
                         }
                     }
                 } catch (e: CancellationException) {
@@ -382,9 +388,19 @@ class GroupRideManager {
                             )
                         )
                     }
-                    Log.w(TAG, "Group client connection error: ${e.message}. Retrying in 3s...")
+                    Log.w(TAG, "Group client connection error: ${e.message}. Retrying in 2.5s...")
                     _status.value = GroupStatus.CONNECTING
-                    delay(3000)
+                    delay(2500)
+                } finally {
+                    heartbeatJob?.cancel()
+                    writerJob?.cancel()
+                    clientSendChannel?.close()
+                    clientSendChannel = null
+                    try {
+                        clientSocket?.close()
+                    } catch (_: Exception) {
+                    }
+                    clientSocket = null
                 }
             }
         }
@@ -420,16 +436,8 @@ class GroupRideManager {
                     broadcastFromHost(packet, excludeSessionId = null)
                 }
                 GroupStatus.CONNECTED -> {
-                    try {
-                        val writer = clientWriter ?: return@launch
-                        val encoded = json.encodeToString(packet) + "\n"
-                        synchronized(writer) {
-                            writer.write(encoded)
-                            writer.flush()
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed sending group packet: ${e.message}")
-                    }
+                    val encoded = json.encodeToString(packet) + "\n"
+                    clientSendChannel?.trySend(encoded)
                 }
                 else -> Unit
             }
@@ -438,50 +446,72 @@ class GroupRideManager {
 
     fun stopGroup() {
         webIntercomServer.stop()
+        releaseWifiLock()
         mainJob?.cancel()
-        discoveryJob?.cancel()
         try {
             serverSocket?.close()
         } catch (_: Exception) {
         }
         serverSocket = null
-        try {
-            discoverySocket?.close()
-        } catch (_: Exception) {
-        }
-        discoverySocket = null
         connectedClients.values.forEach {
+            it.sendChannel.close()
             try {
                 it.socket.close()
             } catch (_: Exception) {
             }
         }
         connectedClients.clear()
+        clientSendChannel?.close()
+        clientSendChannel = null
         try {
-            clientWriter?.close()
             clientSocket?.close()
         } catch (_: Exception) {
         }
-        clientWriter = null
         clientSocket = null
         _members.value = emptyList()
         _status.value = GroupStatus.IDLE
     }
 
+    /**
+     * Strictly prefers Wi-Fi / Hotspot interfaces (wlan, ap, swlan, softap) over cellular (rmnet, ccmni)
+     * so the Host QR code and URL always advertise the real Hotspot IP (e.g. 192.168.43.1).
+     */
     fun getLocalIpv4Address(): String? {
         return try {
-            NetworkInterface.getNetworkInterfaces().toList()
+            val interfaces = NetworkInterface.getNetworkInterfaces().toList()
+            val wifiCandidates = interfaces.filter { iface ->
+                val n = iface.name.lowercase()
+                !iface.isLoopback && iface.isUp &&
+                    (n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("softap"))
+            }
+            val prioritized = wifiCandidates.ifEmpty {
+                interfaces.filter { !it.isLoopback && it.isUp && !it.name.lowercase().startsWith("rmnet") && !it.name.lowercase().startsWith("ccmni") }
+            }
+            prioritized
                 .flatMap { it.inetAddresses.toList() }
-                .firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
                 ?.hostAddress
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun getSubnetBroadcastAddress(): String? {
-        val ip = getLocalIpv4Address() ?: return null
-        val parts = ip.split(".")
-        return if (parts.size == 4) "${parts[0]}.${parts[1]}.${parts[2]}.255" else null
+    /**
+     * Returns the Wi-Fi Gateway IP (usually the Host's Hotspot IP, e.g. 192.168.43.1)
+     * so Android riders connected to the Host's Wi-Fi can join in 1 tap without typing any IP.
+     */
+    fun getWifiGatewayIp(): String? {
+        return try {
+            val cm = context?.applicationContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val network = cm?.activeNetwork ?: return null
+            val linkProps = cm.getLinkProperties(network) ?: return null
+            linkProps.routes
+                .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+                ?.gateway
+                ?.hostAddress
+        } catch (_: Exception) {
+            null
+        }
     }
 }
